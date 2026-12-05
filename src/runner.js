@@ -30,7 +30,17 @@ class PriorityRunner extends EventEmitter {
     this.toSend = [];
     this.state = 'idle';
     this.aborted = false;
+    this.failed = [];      // itens que falharam no ultimo envio (pra "Reenviar falhas")
+    this.ml = null;        // pagina do ML: aba Logistics (embutida) ou navegador separado
+    this.logistics = null; // fornecido pelo electron/main.js
     this.offBrowserClose = browser.onClose(() => this.log('Navegador foi fechado.', 'warn'));
+  }
+
+  // Aba do ML embutida no app ({ page() }). Sem ela (testes), usa o navegador.
+  setLogistics(logistics) { this.logistics = logistics; }
+
+  useEmbeddedMl() {
+    return !!this.logistics && !config.__load().ml.useExternalBrowser;
   }
 
   setState(s) {
@@ -48,35 +58,44 @@ class PriorityRunner extends EventEmitter {
   }
 
   mlPage() {
-    const p = browser.getPage('ml');
-    if (!p) throw new Error('A aba do Mercado Livre foi fechada. Volte e abra o navegador de novo.');
-    return p;
+    if (!this.ml || this.ml.isClosed()) {
+      throw new Error('A página do Mercado Livre foi fechada. Volte e abra de novo.');
+    }
+    return this.ml;
   }
 
   async openBrowser(profileDir) {
     this.aborted = false;
     this.setState('opening');
     const mode = getMode();
-    this.log(browser.isOpen() ? 'Navegador já estava aberto, reutilizando.' : 'Abrindo navegador...');
+    const embedded = this.useEmbeddedMl();
     try {
-      await browser.openPage(profileDir, 'ml', config.ml.monitoringUrl);
+      if (embedded) {
+        this.ml = this.logistics.page();
+        this.log('Mercado Livre aberto aqui no app (Logistics).');
+      }
+      if (!embedded || mode === 'web') {
+        this.log(browser.isOpen() ? 'Navegador já estava aberto, reutilizando.' : 'Abrindo navegador...');
+      }
+      if (!embedded) {
+        this.ml = await browser.openPage(profileDir, 'ml', config.ml.monitoringUrl);
+      }
       if (mode === 'web') {
         await browser.openPage(profileDir, 'wa', config.whatsapp.url);
-        this.log('Navegador aberto. Faça login no Mercado Livre e no WhatsApp Web.');
+        this.log('Faça login no WhatsApp Web, no navegador que abriu.');
       } else {
-        this.log('Navegador aberto. Faça login no Mercado Livre.');
         this.log(baileys.isConnected()
           ? 'WhatsApp: conexão direta ativa.'
           : 'Atenção: a conexão direta do WhatsApp não está ativa. Conecte na tela "WhatsApp" antes de enviar.',
         baileys.isConnected() ? 'info' : 'warn');
       }
     } catch (e) {
-      this.log('Erro ao abrir o navegador: ' + e.message, 'error');
+      this.log('Erro ao abrir: ' + e.message, 'error');
       this.setState('error');
       throw e;
     }
     this.setState('login');
-    this.emit('browsers-opened', { mode });
+    this.emit('browsers-opened', { mode, embedded });
   }
 
   /**
@@ -205,9 +224,28 @@ class PriorityRunner extends EventEmitter {
     return this.toSend;
   }
 
+  // "Reenviar falhas": manda de novo so o que falhou no ultimo envio. Na
+  // conexao direta, procura o telefone outra vez - o usuario pode ter
+  // cadastrado o motorista depois da falha.
+  async retryFailed() {
+    if (this.failed.length === 0) return { ok: 0, fail: 0, total: 0, aborted: false };
+    const cfg = config.__load();
+    const refresh = getMode(cfg) === 'baileys';
+    this.toSend = this.failed.map(r => {
+      if (!refresh || !r.sendDirect) return r;
+      const res = resolveDriverPhone(cfg.whatsapp.driverPhones, this.getContacts(), r.driver);
+      return res.phone
+        ? { ...r, contact: res.phone, contactSource: res.source, missingPhone: false, missingReason: null }
+        : { ...r, missingReason: res.reason };
+    });
+    this.log(`Reenviando ${this.toSend.length} mensagem(ns) que falharam...`);
+    return this.runSend();
+  }
+
   async runSend() {
     this.aborted = false;
     this.setState('sending');
+    const failed = [];
     const send = createSender({
       mode: getMode(),
       getPage: () => browser.getPage('wa'),
@@ -225,6 +263,7 @@ class PriorityRunner extends EventEmitter {
       },
       onProgress: ({ index, total, item: r, status, error }) => {
         if (status === 'success') sentToday.markSent(r.id, r.driver);
+        if (status === 'failed') failed.push(r);
         if (status !== 'sending') {
           history.append({
             rpa: 'enviar-prioridades',
@@ -237,6 +276,7 @@ class PriorityRunner extends EventEmitter {
       }
     });
 
+    this.failed = failed;
     if (result.aborted) this.log('Envio abortado pelo usuário.', 'warn');
     this.setState('done');
     this.emit('send-done', result);
@@ -250,6 +290,8 @@ class PriorityRunner extends EventEmitter {
 
   async close() {
     this.offBrowserClose();
+    this.ml = null;
+    // A aba Logistics continua viva (login salvo); so o navegador externo fecha.
     await browser.closePages(['ml', 'wa']);
   }
 }

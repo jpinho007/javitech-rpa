@@ -80,3 +80,27 @@ test('conexao direta: sem cadastro e sem contato fica marcado com motivo', () =>
   assert.equal(list[0].missingPhone, true);
   assert.match(list[0].missingReason, /sem telefone/);
 });
+
+test('retryFailed reenvia so as falhas e busca o telefone de novo', async () => {
+  config.__save({ whatsapp: { mode: 'baileys', sendDirectToDriver: true, driverPhones: [] } });
+  config.__reload();
+  const r = new PriorityRunner();
+  r.getContacts = () => [{ name: 'Pedro Alves', phone: '5561955554444' }];
+  r.failed = [
+    { id: '7', driver: 'Pedro Alves', contact: null, sendDirect: true, missingPhone: true, message: 'x' },
+    { id: '8', driver: 'Sem Contato', contact: null, sendDirect: true, missingPhone: true, message: 'y' }
+  ];
+  let sent = null;
+  r.runSend = async function () { sent = this.toSend; return { ok: 0, fail: 0, total: sent.length }; };
+  await r.retryFailed();
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0].contact, '5561955554444');
+  assert.equal(sent[0].missingPhone, false);
+  assert.equal(sent[1].contact, null);
+  assert.match(sent[1].missingReason, /sem telefone/);
+});
+
+test('retryFailed sem falhas nao envia nada', async () => {
+  const r = new PriorityRunner();
+  assert.deepEqual(await r.retryFailed(), { ok: 0, fail: 0, total: 0, aborted: false });
+});

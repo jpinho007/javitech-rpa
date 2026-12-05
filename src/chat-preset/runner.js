@@ -13,6 +13,7 @@ class PresetChatRunner extends EventEmitter {
     super();
     this.state = 'idle';
     this.aborted = false;
+    this.last = null; // { failed: [destinos], name, rawMessage } do ultimo envio
   }
 
   setState(s) {
@@ -55,12 +56,21 @@ class PresetChatRunner extends EventEmitter {
     this.log('Navegador aberto. Faça login no WhatsApp Web.');
   }
 
+  // Reenvia o mesmo texto so para os destinos que falharam no ultimo envio.
+  async retryFailed() {
+    const last = this.last;
+    if (!last || last.failed.length === 0) return { ok: 0, fail: 0, total: 0, aborted: false };
+    this.log(`Reenviando para ${last.failed.length} destino(s) que falharam...`);
+    return this.runSend(last.failed, last.name, last.rawMessage);
+  }
+
   async runSend(targets, name, rawMessage) {
     this.aborted = false;
     this.setState('sending');
 
     const list = splitTargets(targets);
     const finalMessage = fillTemplate(rawMessage, name);
+    const failed = [];
     this.log(`Iniciando envio para ${list.length} contato(s)/grupo(s)...`);
 
     const send = createSender({
@@ -75,7 +85,10 @@ class PresetChatRunner extends EventEmitter {
       sendOne: target => send(target, finalMessage),
       onProgress: ({ index, total, item: target, status, error }) => {
         if (status === 'sending') this.log(`Enviando mensagem para "${target}"...`);
-        if (status === 'failed') this.log(`Erro ao enviar para "${target}": ${error}`, 'error');
+        if (status === 'failed') {
+          failed.push(target);
+          this.log(`Erro ao enviar para "${target}": ${error}`, 'error');
+        }
         if (status !== 'sending') {
           history.append({
             rpa: 'chat-preset',
@@ -90,6 +103,7 @@ class PresetChatRunner extends EventEmitter {
       }
     });
 
+    this.last = { failed, name, rawMessage };
     if (result.aborted) this.log('Envio abortado pelo usuário.', 'warn');
     this.setState('done');
     this.emit('send-done', result);

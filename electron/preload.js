@@ -31,14 +31,21 @@ contextBridge.exposeInMainWorld('javitech', {
     extract: opts => ipcRenderer.invoke('rpa:extract', opts),
     preview: () => ipcRenderer.invoke('rpa:preview'),
     send: () => ipcRenderer.invoke('rpa:send'),
+    retryFailed: () => ipcRenderer.invoke('rpa:retry-failed'),
     abort: () => ipcRenderer.invoke('rpa:abort'),
     close: () => ipcRenderer.invoke('rpa:close')
   },
   chatPreset: {
     openBrowser: () => ipcRenderer.invoke('rpa:preset:open-browser'),
     send: (input) => ipcRenderer.invoke('rpa:preset:send', input),
+    retryFailed: () => ipcRenderer.invoke('rpa:preset:retry-failed'),
     abort: () => ipcRenderer.invoke('rpa:preset:abort'),
     close: () => ipcRenderer.invoke('rpa:preset:close')
+  },
+  logistics: {
+    show: bounds => ipcRenderer.invoke('logistics:show', bounds),
+    hide: () => ipcRenderer.invoke('logistics:hide'),
+    navigate: action => ipcRenderer.invoke('logistics:navigate', action)
   },
   whatsapp: {
     state: () => ipcRenderer.invoke('wa:state'),
@@ -63,7 +70,8 @@ contextBridge.exposeInMainWorld('javitech', {
       'runner:preset:browsers-opened',
       'runner:preset:send-progress', 'runner:preset:send-done',
       'updater:gate',
-      'wa:status'
+      'wa:status',
+      'logistics:nav'
     ];
     if (!allowed.includes(channel)) return () => {};
     const wrapped = (_e, payload) => handler(payload);

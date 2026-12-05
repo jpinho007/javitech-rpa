@@ -45,6 +45,7 @@
 
       <div class="sidebar-footer">
         <a class="nav-item" href="#/" data-route="/">Início</a>
+        <a class="nav-item" href="#/logistics" data-route="/logistics">Logistics</a>
         <a class="nav-item" href="#/whatsapp" data-route="/whatsapp">
           WhatsApp <span id="wa-dot" class="wa-dot" title="Conexão direta"></span>
         </a>
@@ -62,6 +63,20 @@
         <p class="muted">Selecione uma aplicação à esquerda ou abaixo.</p>
       </header>
       <div id="rpa-grid" class="rpa-grid"></div>
+    </section>
+  </template>
+
+  <!-- ========== Logistics (Mercado Livre dentro do app) ========== -->
+  <template id="tpl-logistics">
+    <section class="logistics-page">
+      <div class="logistics-bar">
+        <strong>Logistics</strong>
+        <button id="btn-lg-back" class="ghost" title="Voltar">←</button>
+        <button id="btn-lg-reload" class="ghost" title="Recarregar">⟳</button>
+        <button id="btn-lg-home" class="ghost" title="Ir para o monitoramento">Monitoramento</button>
+        <span id="lg-url" class="lg-url muted small"></span>
+      </div>
+      <div id="logistics-frame" class="logistics-frame"></div>
     </section>
   </template>
 
@@ -179,16 +194,17 @@
   <template id="tpl-step-login">
     <div class="card">
       <h2>1) Faça login</h2>
-      <p>Vou abrir uma janela do navegador com duas abas:</p>
+      <p id="login-intro">Vou abrir o Mercado Livre e o WhatsApp:</p>
       <ul class="check-list">
-        <li>Mercado Livre — <span class="muted">faça login se for a primeira vez.</span></li>
+        <li id="login-ml-item">Mercado Livre — <span class="muted">faça login se for a primeira vez.</span></li>
         <li id="login-wa-item">WhatsApp Web — <span class="muted">escaneie o QR Code se for a primeira vez.</span></li>
       </ul>
       <p class="muted small">Após o primeiro login, a sessão fica salva e nas próximas vezes só clicar.</p>
       <div class="actions">
-        <button id="btn-open-browser" class="primary">Abrir navegador e fazer login</button>
+        <button id="btn-open-browser" class="primary">Abrir e fazer login</button>
         <button id="btn-login-done" class="primary hidden">Já fiz login, prosseguir</button>
       </div>
+      <div id="login-logistics" class="logistics-inline hidden"></div>
       <div id="login-log" class="log"></div>
     </div>
   </template>
@@ -260,6 +276,7 @@
       <h2>Concluído!</h2>
       <div id="done-summary" class="big-summary"></div>
       <div class="actions">
+        <button id="btn-retry-failed" class="primary hidden">Reenviar falhas</button>
         <button id="btn-new-run" class="primary">Voltar para a tela inicial</button>
         <button id="btn-go-history" class="ghost">Ver histórico</button>
       </div>
@@ -283,6 +300,15 @@
           <input type="checkbox" name="sendDirectToDriver" />
           <span>Enviar direto para o motorista</span>
           <small id="direct-mode-hint" class="muted">Busca um contato com o nome completo do motorista da rota e envia uma mensagem para cada um.</small>
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Mercado Livre</legend>
+        <label class="toggle">
+          <input type="checkbox" name="useExternalBrowser" />
+          <span>Abrir o Mercado Livre em um navegador separado</span>
+          <small class="muted">Por padrão o ML abre aqui dentro do app (Logistics). Marque só se o login dentro do app der problema.</small>
         </label>
       </fieldset>
 
@@ -415,6 +441,7 @@
       <h2>Concluído!</h2>
       <div id="preset-done-summary" class="big-summary"></div>
       <div class="actions">
+        <button id="btn-preset-retry-failed" class="primary hidden">Reenviar falhas</button>
         <button id="btn-preset-new-run" class="primary">Voltar para a tela inicial</button>
         <button id="btn-preset-go-history" class="ghost">Ver histórico</button>
       </div>

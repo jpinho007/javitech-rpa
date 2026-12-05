@@ -43,6 +43,7 @@ const baileys = require('../src/wa/baileys-client');
 const { getMode } = require('../src/wa/sender');
 const { normalizePhone, normalizeName } = require('../src/wa/targets');
 const { setupAutoUpdater } = require('./updater');
+const logistics = require('./logistics');
 
 // Sessao da conexao direta (Baileys) fica em userData/.wa-auth
 baileys.setAuthDir(path.join(USER_DATA_DIR, '.wa-auth'));
@@ -102,7 +103,9 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      // A UI so fala com o Node pelo preload (contextBridge + ipcRenderer),
+      // entao pode rodar isolada no sandbox do Chromium.
+      sandbox: true
     }
   });
 
@@ -116,6 +119,11 @@ function createWindow() {
   });
 
   mainWindow.on('closed', () => { mainWindow = null; });
+
+  // Aba "Logistics" (Mercado Livre dentro do app)
+  logistics.attach(mainWindow, config.__load().ml.monitoringUrl, nav => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('logistics:nav', nav);
+  });
 }
 
 app.whenReady().then(async () => {
@@ -259,6 +267,7 @@ ipcMain.handle('sent-today-load', () => {
 function ensureRunner() {
   if (!runner) {
     runner = createPriorityRunner();
+    runner.setLogistics(logistics);
     const broadcast = (channel, payload) => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send(channel, payload);
@@ -304,6 +313,16 @@ ipcMain.handle('rpa:send', async () => {
   return await r.runSend();
 });
 
+ipcMain.handle('rpa:retry-failed', async () => {
+  const r = ensureRunner();
+  return await r.retryFailed();
+});
+
+// === Logistics (Mercado Livre embutido) ===
+ipcMain.handle('logistics:show', (_e, bounds) => { logistics.show(bounds); return true; });
+ipcMain.handle('logistics:hide', () => { logistics.hide(); return true; });
+ipcMain.handle('logistics:navigate', (_e, action) => { logistics.navigate(action); return true; });
+
 ipcMain.handle('rpa:abort', () => {
   if (runner) runner.abort();
   return true;
@@ -328,6 +347,11 @@ ipcMain.handle('rpa:preset:open-browser', async () => {
 ipcMain.handle('rpa:preset:send', async (_e, { targets, name, message }) => {
   const r = ensurePresetRunner();
   return await r.runSend(targets, name, message);
+});
+
+ipcMain.handle('rpa:preset:retry-failed', async () => {
+  const r = ensurePresetRunner();
+  return await r.retryFailed();
 });
 
 ipcMain.handle('rpa:preset:abort', () => {

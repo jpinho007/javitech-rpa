@@ -34,7 +34,8 @@ function parseHash() {
   const raw = location.hash.slice(1) || '/';
   if (raw === '/') return { kind: 'home' };
   if (raw === '/whatsapp') return { kind: 'whatsapp' };
-  const m =raw.match(/^\/rpa\/([^/]+)(?:\/([^/]+))?$/);
+  if (raw === '/logistics') return { kind: 'logistics' };
+  const m = raw.match(/^\/rpa\/([^/]+)(?:\/([^/]+))?$/);
   if (m) return { kind: 'rpa', rpaId: m[1], subtab: m[2] || 'executar' };
   return { kind: 'home' };
 }
@@ -46,8 +47,11 @@ function go(path) {
 
 function render() {
   const route = parseHash();
+  unmountLogistics();
   view.innerHTML = '';
+  view.classList.toggle('full', route.kind === 'logistics');
   if (route.kind === 'home') renderHome();
+  else if (route.kind === 'logistics') renderLogistics();
   else if (route.kind === 'whatsapp') renderWhatsapp();
   else if (route.kind === 'rpa') renderRpaPage(route.rpaId, route.subtab);
   highlightSidebar(route);
@@ -74,7 +78,8 @@ function highlightSidebar(route) {
   $$('.nav-item').forEach(a =>
     a.classList.toggle('active',
       (route.kind === 'home' && a.dataset.route === '/') ||
-      (route.kind === 'whatsapp' && a.dataset.route === '/whatsapp'))
+      (route.kind === 'whatsapp' && a.dataset.route === '/whatsapp') ||
+      (route.kind === 'logistics' && a.dataset.route === '/logistics'))
   );
   $$('.apps-nav a').forEach(a =>
     a.classList.toggle('active', route.kind === 'rpa' && a.dataset.rpaId === route.rpaId)
@@ -147,6 +152,7 @@ function showStep(step) {
   prioridadeStep = step;
   const container = $('#prioridade-step');
   if (!container) return;
+  unmountLogistics();
   container.innerHTML = '';
   const map = {
     login: 'tpl-step-login',
@@ -168,24 +174,35 @@ function initLoginStep() {
   const btnOpen = $('#btn-open-browser');
   const btnDone = $('#btn-login-done');
   const logEl = $('#login-log');
-  appendLog(logEl, 'Aguardando você abrir o navegador.');
-  getWaMode().then(mode => {
-    const item = $('#login-wa-item');
-    if (item && mode === 'baileys') {
-      item.innerHTML = 'WhatsApp — <span class="muted">usa a conexão direta (sem navegador). Status na tela "WhatsApp" do menu.</span>';
+  let embedded = true;
+  appendLog(logEl, 'Aguardando você clicar em "Abrir e fazer login".');
+  window.javitech.settings.get().then(cfg => {
+    embedded = !cfg.ml.useExternalBrowser;
+    const direct = cfg.whatsapp.mode === 'baileys';
+    if (embedded) {
+      $('#login-ml-item').innerHTML = 'Mercado Livre — <span class="muted">abre aqui mesmo, logo abaixo (Logistics). Faça login se pedir.</span>';
+    }
+    if (direct) {
+      $('#login-wa-item').innerHTML = 'WhatsApp — <span class="muted">usa a conexão direta (sem navegador). Status na tela "WhatsApp" do menu.</span>';
+    } else {
+      $('#login-wa-item').innerHTML = 'WhatsApp Web — <span class="muted">abre num navegador separado; escaneie o QR Code se for a primeira vez.</span>';
     }
   });
 
   btnOpen.addEventListener('click', async () => {
     btnOpen.disabled = true;
     btnOpen.textContent = 'Abrindo...';
-    appendLog(logEl, 'Abrindo navegador (Mercado Livre + WhatsApp Web)...');
     try {
       await window.javitech.prioridade.openBrowsers();
+      if (embedded) {
+        const box = $('#login-logistics');
+        box.classList.remove('hidden');
+        mountLogistics(box);
+      }
     } catch (e) {
-      appendLog(logEl, 'Erro: ' + e.message, 'error');
+      appendLog(logEl, 'Erro: ' + cleanIpcError(e), 'error');
       btnOpen.disabled = false;
-      btnOpen.textContent = 'Abrir navegador e fazer login';
+      btnOpen.textContent = 'Abrir e fazer login';
     }
   });
 
@@ -279,6 +296,17 @@ function initDoneStep() {
     &middot; Total: <strong>${summary.total}</strong>
     ${summary.aborted ? '<div class="muted small">Envio interrompido pelo botão Abortar.</div>' : ''}
   `;
+  const retry = $('#btn-retry-failed');
+  if (summary.fail > 0) {
+    retry.textContent = `Reenviar ${summary.fail} falha(s)`;
+    retry.classList.remove('hidden');
+    retry.addEventListener('click', async () => {
+      showStep('progress');
+      okCount = 0; failCount = 0;
+      try { await window.javitech.prioridade.retryFailed(); }
+      catch (e) { console.error(e); }
+    });
+  }
   $('#btn-new-run').addEventListener('click', async () => {
     await window.javitech.prioridade.close();
     go('/');
@@ -298,8 +326,9 @@ function bindPrioridadeEvents() {
     const logEl = $('#login-log');
     if (btnOpen) btnOpen.classList.add('hidden');
     if (btnDone) btnDone.classList.remove('hidden');
-    const what = e && e.mode === 'baileys' ? 'no Mercado Livre' : 'nas duas abas';
-    if (logEl) appendLog(logEl, `Navegador aberto! Faça login ${what} e clique em "Já fiz login, prosseguir".`);
+    const ml = e && e.embedded ? 'no Mercado Livre (aqui embaixo)' : 'no Mercado Livre';
+    const wa = e && e.mode === 'web' ? ' e no WhatsApp Web (no navegador)' : '';
+    if (logEl) appendLog(logEl, `Pronto! Faça login ${ml}${wa} e clique em "Já fiz login, prosseguir".`);
   });
 
   window.javitech.on('runner:log', e => {
@@ -351,6 +380,7 @@ async function renderPrioridadesConfig(container) {
   const f = $('#settings-form');
   f.contactName.value = cfg.whatsapp.contactName || '';
   f.sendDirectToDriver.checked = !!cfg.whatsapp.sendDirectToDriver;
+  f.useExternalBrowser.checked = !!cfg.ml.useExternalBrowser;
   f.residentialPackageThreshold.value = cfg.residentialPackageThreshold;
   f.residentialAnnotationThreshold.value = cfg.residentialAnnotationThreshold;
   f.delayBetweenMessagesMs.value = cfg.delayBetweenMessagesMs;
@@ -370,6 +400,7 @@ async function renderPrioridadesConfig(container) {
         contactName: f.contactName.value.trim(),
         sendDirectToDriver: f.sendDirectToDriver.checked
       },
+      ml: { useExternalBrowser: f.useExternalBrowser.checked },
       residentialPackageThreshold: parseInt(f.residentialPackageThreshold.value, 10) || 5,
       residentialAnnotationThreshold: parseInt(f.residentialAnnotationThreshold.value, 10) || 20,
       delayBetweenMessagesMs: parseInt(f.delayBetweenMessagesMs.value, 10) || 3000,
@@ -664,6 +695,17 @@ function initPresetDoneStep() {
     &middot; Total: <strong>${summary.total}</strong>
     ${summary.aborted ? '<div class="muted small">Envio interrompido pelo botão Abortar.</div>' : ''}
   `;
+  const retry = $('#btn-preset-retry-failed');
+  if (summary.fail > 0) {
+    retry.textContent = `Reenviar ${summary.fail} falha(s)`;
+    retry.classList.remove('hidden');
+    retry.addEventListener('click', async () => {
+      showPresetStep('progress');
+      presetOkCount = 0; presetFailCount = 0;
+      try { await window.javitech.chatPreset.retryFailed(); }
+      catch (e) { console.error(e); }
+    });
+  }
   $('#btn-preset-new-run').addEventListener('click', async () => {
     await window.javitech.chatPreset.close();
     go('/');
@@ -892,6 +934,63 @@ async function renderPresetHistorico(container) {
     }
   });
 }
+
+// ============== LOGISTICS (Mercado Livre dentro do app) ==============
+// A pagina do ML eh uma view nativa do Electron, desenhada POR CIMA da
+// janela. Aqui reservamos um <div> e mandamos pro main o retangulo dele
+// (recortado pela area do <main>, pra nunca cobrir o menu lateral).
+let logisticsEl = null;
+let logisticsCleanup = null;
+
+function mountLogistics(el) {
+  unmountLogistics();
+  logisticsEl = el;
+  let raf = 0;
+  const send = () => {
+    raf = 0;
+    if (!logisticsEl || !document.body.contains(logisticsEl)) { unmountLogistics(); return; }
+    const r = logisticsEl.getBoundingClientRect();
+    const m = view.getBoundingClientRect();
+    const x = Math.max(r.left, m.left), y = Math.max(r.top, m.top);
+    const w = Math.min(r.right, m.right) - x, h = Math.min(r.bottom, m.bottom) - y;
+    window.javitech.logistics.show({ x, y, width: Math.max(0, w), height: Math.max(0, h) });
+  };
+  const schedule = () => { if (!raf) raf = requestAnimationFrame(send); };
+  const ro = new ResizeObserver(schedule);
+  ro.observe(logisticsEl);
+  window.addEventListener('resize', schedule);
+  document.addEventListener('scroll', schedule, true);
+  logisticsCleanup = () => {
+    ro.disconnect();
+    window.removeEventListener('resize', schedule);
+    document.removeEventListener('scroll', schedule, true);
+    if (raf) cancelAnimationFrame(raf);
+  };
+  send();
+}
+
+function unmountLogistics() {
+  if (!logisticsEl) return;
+  logisticsEl = null;
+  if (logisticsCleanup) logisticsCleanup();
+  logisticsCleanup = null;
+  window.javitech.logistics.hide();
+}
+
+function renderLogistics() {
+  view.appendChild(tpl('tpl-logistics'));
+  $('#btn-lg-back').addEventListener('click', () => window.javitech.logistics.navigate('back'));
+  $('#btn-lg-reload').addEventListener('click', () => window.javitech.logistics.navigate('reload'));
+  $('#btn-lg-home').addEventListener('click', () => window.javitech.logistics.navigate('home'));
+  mountLogistics($('#logistics-frame'));
+}
+
+window.javitech.on('logistics:nav', nav => {
+  const url = $('#lg-url');
+  if (url) url.textContent = (nav.loading ? 'Carregando... ' : '') + (nav.url || '');
+  const back = $('#btn-lg-back');
+  if (back) back.disabled = !nav.canGoBack;
+});
 
 // ============== WHATSAPP (modo de envio + conexão direta) ==============
 const WA_STATUS_LABEL = {
