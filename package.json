@@ -47,7 +47,7 @@
       "src/**/*",
       "package.json",
       "!**/.browser-profile/**",
-      "!**/dist/**",
+      "!dist/**",
       "!**/.git/**"
     ],
     "extraResources": [
