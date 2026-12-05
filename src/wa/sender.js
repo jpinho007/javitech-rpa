@@ -12,7 +12,7 @@ function getMode(cfg) {
 }
 
 // Erros em que tentar de novo nao adianta.
-const PERMANENT = /não tem WhatsApp|Nenhum grupo|Existem \d+ grupos|não está conectado|Destino vazio|Sem telefone/i;
+const PERMANENT = /não tem WhatsApp|Nenhum contato ou grupo|Existem \d+ (grupos|contatos)|não está conectado|Destino vazio|Sem telefone|Telefone inválido/i;
 
 /**
  * @param {object} opts

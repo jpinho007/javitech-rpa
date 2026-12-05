@@ -13,7 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const EventEmitter = require('events');
 const QRCode = require('qrcode');
-const { parseTarget, normalizeName } = require('./targets');
+const { parseTarget, normalizeName, normalizePhone, phoneFromJid, matchContactByName } = require('./targets');
 
 const GROUPS_TTL_MS = 5 * 60 * 1000;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -39,6 +39,14 @@ class BaileysClient extends EventEmitter {
     this.retries = 0;
     this.groups = null;
     this.groupsAt = 0;
+    this.authState = null;
+    // Contatos da agenda do celular (nome salvo + telefone), chave = telefone.
+    // Chegam pela sincronizacao do WhatsApp e ficam salvos em disco.
+    this.contacts = new Map();
+    this.contactsFile = null;
+    this.contactsSaveTimer = null;
+    this.contactsSyncing = null;
+    this.autoSyncTimer = null;
   }
 
   getState() {
@@ -47,7 +55,8 @@ class BaileysClient extends EventEmitter {
       qr: this.status === 'qr' ? this.qr : null,
       me: this.me,
       lastError: this.lastError,
-      hasSession: this.hasSession()
+      hasSession: this.hasSession(),
+      contactsCount: this.contacts.size
     };
   }
 
@@ -56,7 +65,92 @@ class BaileysClient extends EventEmitter {
     this.emit('status', this.getState());
   }
 
-  setAuthDir(dir) { this.authDir = dir; }
+  setAuthDir(dir) {
+    this.authDir = dir;
+    this.contactsFile = path.join(path.dirname(dir), '.wa-contacts.json');
+    this._loadContacts();
+  }
+
+  // ===== Contatos =====
+
+  _loadContacts() {
+    this.contacts.clear();
+    try {
+      const list = JSON.parse(fs.readFileSync(this.contactsFile, 'utf-8'));
+      for (const c of list) if (c.phone && c.name) this.contacts.set(c.phone, c);
+    } catch (_) { /* sem arquivo ainda */ }
+  }
+
+  _saveContactsSoon() {
+    clearTimeout(this.contactsSaveTimer);
+    this.contactsSaveTimer = setTimeout(() => {
+      try {
+        fs.writeFileSync(this.contactsFile, JSON.stringify(this.listContacts(), null, 1), 'utf-8');
+      } catch (_) {}
+      this.emit('contacts', this.contacts.size);
+    }, 500);
+  }
+
+  // Eventos contacts.upsert/update do Baileys. So guardamos quem tem NOME
+  // SALVO na agenda (c.name) e telefone; o "notify" (nome do perfil) nao serve.
+  _ingestContacts(list) {
+    let changed = false;
+    for (const c of list || []) {
+      const phone = phoneFromJid(c.phoneNumber) || phoneFromJid(c.id);
+      const name = c.name && String(c.name).trim();
+      if (!phone || !name) continue;
+      const prev = this.contacts.get(phone);
+      if (!prev || prev.name !== name) {
+        this.contacts.set(phone, { name, phone });
+        changed = true;
+      }
+    }
+    if (changed) this._saveContactsSoon();
+  }
+
+  listContacts() {
+    return [...this.contacts.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  }
+
+  // Pede ao WhatsApp a copia completa da agenda (e demais dados de
+  // sincronizacao). Apagar a versao salva forca o download do snapshot
+  // inteiro, que emite contacts.upsert pra cada contato.
+  async syncContacts() {
+    const sock = this._requireOpen();
+    if (this.contactsSyncing) return this.contactsSyncing;
+    this.contactsSyncing = (async () => {
+      const { ALL_WA_PATCH_NAMES } = await loadBaileys();
+      const reset = {};
+      for (const name of ALL_WA_PATCH_NAMES) reset[name] = null;
+      await this.authState.keys.set({ 'app-state-sync-version': reset });
+      await sock.resyncAppState(ALL_WA_PATCH_NAMES, true);
+      await sleep(800); // eventos sao entregues em lote no fim do resync
+      return { count: this.contacts.size };
+    })();
+    try { return await this.contactsSyncing; }
+    finally { this.contactsSyncing = null; }
+  }
+
+  // Salva (ou renomeia) um contato na agenda do WhatsApp do celular.
+  async saveContact(name, rawPhone) {
+    const sock = this._requireOpen();
+    const phone = normalizePhone(rawPhone);
+    if (!phone) throw new Error(`Telefone inválido: "${rawPhone}"`);
+    const fullName = String(name || '').trim();
+    if (!fullName) throw new Error('Informe o nome.');
+    const res = await sock.onWhatsApp(phone);
+    const hit = (res || []).find(r => r.exists);
+    if (!hit) throw new Error(`O número ${phone} não tem WhatsApp.`);
+    await sock.addOrEditContact(hit.jid, {
+      fullName,
+      firstName: fullName.split(/\s+/)[0],
+      saveOnPrimaryAddressbook: true
+    });
+    const realPhone = phoneFromJid(hit.jid) || phone;
+    this.contacts.set(realPhone, { name: fullName, phone: realPhone });
+    this._saveContactsSoon();
+    return { name: fullName, phone: realPhone };
+  }
 
   hasSession() {
     return !!this.authDir && fs.existsSync(path.join(this.authDir, 'creds.json'));
@@ -81,6 +175,7 @@ class BaileysClient extends EventEmitter {
 
     fs.mkdirSync(this.authDir, { recursive: true });
     const { state, saveCreds } = await useMultiFileAuthState(this.authDir);
+    this.authState = state;
 
     // Versao do protocolo mais recente; se a internet falhar aqui, o Baileys
     // usa a versao embutida.
@@ -102,6 +197,8 @@ class BaileysClient extends EventEmitter {
     this.sock = sock;
 
     sock.ev.on('creds.update', saveCreds);
+    sock.ev.on('contacts.upsert', list => this._ingestContacts(list));
+    sock.ev.on('contacts.update', list => this._ingestContacts(list));
     sock.ev.on('connection.update', async (u) => {
       if (sock !== this.sock) return; // evento de um socket antigo
 
@@ -121,6 +218,15 @@ class BaileysClient extends EventEmitter {
         this.lastError = null;
         this.me = sock.user ? { id: sock.user.id, name: sock.user.name || null } : null;
         this.setStatus('open');
+        // Primeira conexao ja traz a agenda sozinha. Se depois de um tempo
+        // ainda nao tivermos contatos (ex: aparelho vinculado numa versao
+        // antiga do app), pede a sincronizacao completa uma vez.
+        clearTimeout(this.autoSyncTimer);
+        this.autoSyncTimer = setTimeout(() => {
+          if (this.contacts.size === 0 && this.isConnected()) {
+            this.syncContacts().catch(e => { this.lastError = 'Falha ao importar contatos: ' + e.message; });
+          }
+        }, 20000);
       }
 
       if (u.connection === 'close') {
@@ -166,6 +272,7 @@ class BaileysClient extends EventEmitter {
   async stop() {
     this.wantConnected = false;
     clearTimeout(this.reconnectTimer);
+    clearTimeout(this.autoSyncTimer);
     const sock = this.sock;
     this.sock = null;
     if (sock) { try { sock.end(undefined); } catch (_) {} }
@@ -191,9 +298,17 @@ class BaileysClient extends EventEmitter {
   }
 
   _wipeAuth() {
+    clearTimeout(this.autoSyncTimer);
+    clearTimeout(this.contactsSaveTimer);
     if (this.authDir) {
       try { fs.rmSync(this.authDir, { recursive: true, force: true }); } catch (_) {}
     }
+    // Contatos pertencem a conta desvinculada: apaga junto.
+    this.contacts.clear();
+    if (this.contactsFile) {
+      try { fs.rmSync(this.contactsFile, { force: true }); } catch (_) {}
+    }
+    this.emit('contacts', 0);
   }
 
   _requireOpen() {
@@ -231,6 +346,17 @@ class BaileysClient extends EventEmitter {
     }
 
     const wanted = normalizeName(t.name);
+
+    // 1) Contato da agenda com esse nome exato
+    const contactHit = matchContactByName(this.listContacts(), t.name);
+    if (contactHit && contactHit.ambiguous) {
+      throw new Error(`Existem ${contactHit.ambiguous} contatos chamados "${t.name}". Use o número.`);
+    }
+    if (contactHit && contactHit.phone) {
+      return this.resolveJid(contactHit.phone).then(r => ({ ...r, label: `${t.name} (${contactHit.phone})` }));
+    }
+
+    // 2) Grupo com esse nome exato
     const find = groups => groups.filter(g => normalizeName(g.subject) === wanted);
     let matches = find(await this.listGroups(false));
     if (matches.length === 0) matches = find(await this.listGroups(true)); // grupo novo?
@@ -238,7 +364,7 @@ class BaileysClient extends EventEmitter {
     if (matches.length > 1) {
       throw new Error(`Existem ${matches.length} grupos chamados "${t.name}". Renomeie um deles para diferenciar.`);
     }
-    throw new Error(`Nenhum grupo chamado "${t.name}". Na conexão direta, contatos são informados pelo número (ex: 61999998888).`);
+    throw new Error(`Nenhum contato ou grupo chamado "${t.name}". Confira o nome exato, sincronize os contatos na tela WhatsApp ou use o número.`);
   }
 
   async sendText(rawTarget, text) {

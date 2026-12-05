@@ -67,7 +67,59 @@ function findDriverPhone(entries, driverName) {
   return hit ? hit.phone : null;
 }
 
+// "5561999998888@s.whatsapp.net" / "5561999998888:12@s.whatsapp.net" -> "5561999998888"
+// Retorna null pra JIDs que nao sao de telefone (grupos, LID).
+function phoneFromJid(jid) {
+  const m = String(jid || '').match(/^(\d{8,15})(?::\d+)?@s\.whatsapp\.net$/);
+  return m ? m[1] : null;
+}
+
+// Procura nos contatos do WhatsApp ([{name, phone}]) um contato salvo com
+// exatamente esse nome (sem diferenciar acento/caixa).
+//   { phone }      -> achou um so
+//   { ambiguous }  -> varios contatos com o mesmo nome e numeros diferentes
+//   null           -> nenhum
+function matchContactByName(contacts, name) {
+  const target = normalizeName(name);
+  if (!target) return null;
+  const phones = new Set();
+  for (const c of contacts || []) {
+    if (c.phone && normalizeName(c.name) === target) phones.add(c.phone);
+  }
+  if (phones.size === 1) return { phone: [...phones][0] };
+  if (phones.size > 1) return { ambiguous: phones.size };
+  return null;
+}
+
+// Telefone do motorista: primeiro o cadastro do app, depois os contatos do
+// WhatsApp. Retorna { phone, source: 'cadastro'|'contatos' } ou
+// { phone: null, reason }.
+function resolveDriverPhone(driverPhones, contacts, driverName) {
+  const own = findDriverPhone(driverPhones, driverName);
+  if (own) return { phone: own, source: 'cadastro' };
+  const hit = matchContactByName(contacts, driverName);
+  if (hit && hit.phone) return { phone: hit.phone, source: 'contatos' };
+  if (hit && hit.ambiguous) {
+    return { phone: null, reason: `${hit.ambiguous} contatos com esse nome no WhatsApp; cadastre o número certo` };
+  }
+  return { phone: null, reason: 'sem telefone cadastrado nem contato com esse nome' };
+}
+
+// Junta motoristas novos no cadastro: mesmo nome (sem acento/caixa) e
+// substituido, e a lista sai ordenada por nome.
+function mergeDrivers(existing, added) {
+  const byName = new Map();
+  for (const d of [...(existing || []), ...(added || [])]) {
+    if (d && d.name && d.phone) byName.set(normalizeName(d.name), { name: d.name, phone: d.phone });
+  }
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+}
+
 module.exports = {
+  mergeDrivers,
+  phoneFromJid,
+  matchContactByName,
+  resolveDriverPhone,
   normalizePhone,
   parseTarget,
   normalizeName,

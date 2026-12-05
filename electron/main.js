@@ -41,7 +41,7 @@ const { PresetChatRunner } = require('../src/chat-preset/runner');
 const browser = require('../src/browser');
 const baileys = require('../src/wa/baileys-client');
 const { getMode } = require('../src/wa/sender');
-const { parseDriverPhones, formatDriverPhones } = require('../src/wa/targets');
+const { normalizePhone, normalizeName } = require('../src/wa/targets');
 const { setupAutoUpdater } = require('./updater');
 
 // Sessao da conexao direta (Baileys) fica em userData/.wa-auth
@@ -49,6 +49,10 @@ baileys.setAuthDir(path.join(USER_DATA_DIR, '.wa-auth'));
 baileys.on('status', s => {
   log.info('[whatsapp-direto]', s.status, s.lastError || '');
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('wa:status', s);
+});
+// Contatos importados/atualizados: manda o estado de novo (traz contactsCount).
+baileys.on('contacts', () => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('wa:status', baileys.getState());
 });
 
 let mainWindow = null;
@@ -196,15 +200,45 @@ ipcMain.handle('wa:connect', () => baileys.start());
 ipcMain.handle('wa:disconnect', () => baileys.stop());
 ipcMain.handle('wa:logout', () => baileys.logout());
 ipcMain.handle('wa:groups', () => baileys.listGroups(true));
-ipcMain.handle('wa:driver-phones-get', () =>
-  formatDriverPhones(config.__load().whatsapp.driverPhones));
-ipcMain.handle('wa:driver-phones-save', (_e, text) => {
-  const { entries, errors } = parseDriverPhones(text);
-  if (errors.length === 0) {
-    config.__save({ whatsapp: { driverPhones: entries } });
-    config.__reload();
+ipcMain.handle('wa:contacts', () => baileys.listContacts());
+ipcMain.handle('wa:contacts-sync', () => baileys.syncContacts());
+
+// Motoristas cadastrados no app: [{ name, phone }]
+function loadDrivers() { return config.__load().whatsapp.driverPhones || []; }
+function saveDrivers(list) {
+  config.__save({ whatsapp: { driverPhones: list } });
+  config.__reload();
+}
+ipcMain.handle('wa:drivers-get', () => loadDrivers());
+ipcMain.handle('wa:driver-remove', (_e, name) => {
+  const key = normalizeName(name);
+  saveDrivers(loadDrivers().filter(d => normalizeName(d.name) !== key));
+  return loadDrivers();
+});
+// Cadastra (ou atualiza) um motorista; opcionalmente salva tambem na
+// agenda do WhatsApp do celular.
+ipcMain.handle('wa:driver-add', async (_e, { name, phone, saveToWhatsapp }) => {
+  const cleanName = String(name || '').trim().replace(/\s+/g, ' ');
+  const cleanPhone = normalizePhone(phone);
+  if (!cleanName) throw new Error('Informe o nome do motorista.');
+  if (!cleanPhone) throw new Error(`Telefone inválido: "${phone}". Use DDD + número, ex: 61 99999-8888.`);
+
+  let entry = { name: cleanName, phone: cleanPhone };
+  let warning = null;
+  if (saveToWhatsapp) {
+    try {
+      const saved = await baileys.saveContact(cleanName, cleanPhone);
+      entry = { name: cleanName, phone: saved.phone };
+    } catch (e) {
+      warning = 'Cadastrado no app, mas não salvei nos contatos do WhatsApp: ' + e.message;
+    }
   }
-  return { count: entries.length, errors };
+  const key = normalizeName(cleanName);
+  const list = loadDrivers().filter(d => normalizeName(d.name) !== key);
+  list.push(entry);
+  list.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  saveDrivers(list);
+  return { entry, warning, drivers: list };
 });
 
 // === Historico ===

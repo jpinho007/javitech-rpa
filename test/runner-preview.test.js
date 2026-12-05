@@ -27,6 +27,7 @@ function preview(whatsapp) {
   config.__reload();
   const r = new PriorityRunner();
   r.results = results;
+  r.getContacts = () => [{ name: 'Maria Souza', phone: '5561977776666' }];
   return r.buildPreview();
 }
 
@@ -49,7 +50,7 @@ test('direto pelo navegador: busca pelo nome completo titulizado', () => {
   assert.deepEqual(list.map(x => x.contact), ['José da Silva', 'Maria Souza']);
 });
 
-test('direto pela conexao direta: usa telefone cadastrado e marca quem falta', () => {
+test('direto pela conexao direta: cadastro primeiro, depois contatos do WhatsApp', () => {
   const list = preview({
     mode: 'baileys',
     sendDirectToDriver: true,
@@ -57,6 +58,25 @@ test('direto pela conexao direta: usa telefone cadastrado e marca quem falta', (
   });
   assert.equal(list[0].contact, '5561999998888');
   assert.equal(list[0].missingPhone, false);
-  assert.equal(list[1].contact, null);
-  assert.equal(list[1].missingPhone, true);
+  assert.equal(list[0].contactSource, 'cadastro');
+  assert.equal(list[1].contact, '5561977776666');
+  assert.equal(list[1].contactSource, 'contatos-novo');
+  assert.equal(list[1].missingPhone, false);
+
+  // Achado nos contatos -> foi cadastrado automaticamente
+  const saved = config.__load().whatsapp.driverPhones;
+  assert.deepEqual(saved, [
+    { name: 'Jose da Silva', phone: '5561999998888' },
+    { name: 'Maria Souza', phone: '5561977776666' }
+  ]);
+
+  // Na proxima vez ja vem do cadastro
+  const again = preview({ mode: 'baileys', sendDirectToDriver: true });
+  assert.equal(again[1].contactSource, 'cadastro');
+});
+
+test('conexao direta: sem cadastro e sem contato fica marcado com motivo', () => {
+  const list = preview({ mode: 'baileys', sendDirectToDriver: true, driverPhones: [] });
+  assert.equal(list[0].missingPhone, true);
+  assert.match(list[0].missingReason, /sem telefone/);
 });

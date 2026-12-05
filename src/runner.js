@@ -6,7 +6,7 @@ const { buildMessage, countStops, fullNameTitleCase } = require('./message');
 const { sendBatch } = require('./send-batch');
 const { getMode, createSender } = require('./wa/sender');
 const baileys = require('./wa/baileys-client');
-const { findDriverPhone } = require('./wa/targets');
+const { resolveDriverPhone, mergeDrivers } = require('./wa/targets');
 const sentToday = require('./sent-today');
 const history = require('./history');
 
@@ -17,7 +17,7 @@ const history = require('./history');
 //   'routes-found'     [{id, driver}]
 //   'extract-progress' {index, total, route}
 //   'extract-done'     [{id, driver, data, skip}]
-//   'preview-ready'    [{id, driver, contact, message, sendDirect, missingPhone}]
+//   'preview-ready'    [{id, driver, contact, contactSource, message, sendDirect, missingPhone, missingReason}]
 //   'send-progress'    {index, total, route, status, error?}
 //   'send-done'        {ok, fail, total, aborted}
 //   'state'            'idle'|'opening'|'login'|'ready'|'extracting'|'previewing'|'sending'|'done'|'error'
@@ -40,6 +40,11 @@ class PriorityRunner extends EventEmitter {
 
   log(message, level) {
     this.emit('log', { level: level || 'info', message });
+  }
+
+  // Contatos do WhatsApp (conexao direta). Separado pra poder trocar nos testes.
+  getContacts() {
+    return baileys.listContacts();
   }
 
   mlPage() {
@@ -147,16 +152,32 @@ class PriorityRunner extends EventEmitter {
     const sendDirect = !!cfg.whatsapp.sendDirectToDriver;
     const fixedContact = cfg.whatsapp.contactName;
 
+    let contactsCache = null;
+    const contacts = () => contactsCache || (contactsCache = this.getContacts());
+    // Motoristas achados nos contatos do WhatsApp: entram no cadastro do app
+    // automaticamente (nome como vem do Mercado Livre).
+    const autoAdded = [];
+
     this.toSend = [];
     for (const r of this.results) {
       if (r.skip || !r.data || countStops(r.data) === 0) continue;
       const message = buildMessage(r.driver, r.data);
       let contact;
+      let contactSource = null;
+      let missingReason = null;
       if (!sendDirect) {
         contact = fixedContact;
       } else if (mode === 'baileys') {
-        // Conexao direta: envia pro telefone cadastrado do motorista.
-        contact = findDriverPhone(cfg.whatsapp.driverPhones, r.driver);
+        // Conexao direta: telefone do cadastro do app ou, se nao tiver,
+        // do contato salvo no WhatsApp com o mesmo nome do motorista.
+        const res = resolveDriverPhone(cfg.whatsapp.driverPhones, contacts(), r.driver);
+        contact = res.phone;
+        contactSource = res.source || null;
+        missingReason = res.reason || null;
+        if (res.source === 'contatos') {
+          autoAdded.push({ name: fullNameTitleCase(r.driver), phone: res.phone });
+          contactSource = 'contatos-novo';
+        }
       } else {
         // WhatsApp Web: busca pelo nome COMPLETO do motorista (titulizado).
         contact = fullNameTitleCase(r.driver);
@@ -165,11 +186,21 @@ class PriorityRunner extends EventEmitter {
         id: r.id,
         driver: r.driver,
         contact,
+        contactSource,
         message,
         sendDirect,
-        missingPhone: !contact
+        missingPhone: !contact,
+        missingReason
       });
     }
+
+    if (autoAdded.length > 0) {
+      const merged = mergeDrivers(cfg.whatsapp.driverPhones, autoAdded);
+      config.__save({ whatsapp: { driverPhones: merged } });
+      config.__reload();
+      this.log(`${autoAdded.length} motorista(s) encontrado(s) nos contatos do WhatsApp e cadastrado(s) automaticamente: ${autoAdded.map(d => d.name).join(', ')}`);
+    }
+
     this.emit('preview-ready', this.toSend);
     return this.toSend;
   }
@@ -188,7 +219,7 @@ class PriorityRunner extends EventEmitter {
       delayMs: config.delayBetweenMessagesMs,
       sendOne: async r => {
         if (!r.contact) {
-          throw new Error(`Sem telefone cadastrado para "${r.driver}". Cadastre em WhatsApp → Telefones dos motoristas.`);
+          throw new Error(`Sem telefone para "${r.driver}" (${r.missingReason || 'não encontrado'}). Cadastre em WhatsApp → Motoristas.`);
         }
         await send(r.contact, r.message);
       },

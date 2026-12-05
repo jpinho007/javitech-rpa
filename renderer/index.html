@@ -115,15 +115,33 @@
           </div>
         </div>
 
-        <form id="wa-phones-form" class="card form">
-          <h2>Telefones dos motoristas</h2>
-          <p class="muted small">Usado pela "Enviar Prioridades" quando "Enviar direto para o motorista" está ligado. Uma linha por motorista: <code>Nome completo; telefone</code>. O nome tem que ser igual ao do Mercado Livre (acentos e maiúsculas não importam).</p>
-          <textarea id="wa-phones" class="textarea mono" rows="10" placeholder="João da Silva Souza; 61 99999-8888&#10;Maria Oliveira; (61) 98888-7777"></textarea>
+        <div class="card">
+          <h2>Motoristas</h2>
+          <p class="muted small">Usado pela "Enviar Prioridades" com "Enviar direto para o motorista" ligado. Quem não estiver nesta lista é procurado nos seus <strong>contatos do WhatsApp</strong> pelo mesmo nome do Mercado Livre (acentos e maiúsculas não importam).</p>
+          <form id="wa-driver-form" class="driver-form">
+            <input name="name" class="input" placeholder="Nome completo (igual ao Mercado Livre)" autocomplete="off" />
+            <input name="phone" class="input" placeholder="Telefone com DDD" autocomplete="off" />
+            <button type="submit" class="primary">Cadastrar</button>
+            <label class="inline-check">
+              <input type="checkbox" name="saveToWhatsapp" checked />
+              Salvar também nos contatos do WhatsApp do celular
+            </label>
+          </form>
+          <div id="wa-driver-status" class="status"></div>
+          <input id="wa-drivers-filter" class="input filter" placeholder="Filtrar motoristas..." />
+          <div id="wa-drivers" class="people-list"></div>
+        </div>
+
+        <div class="card">
+          <h2>Meus contatos do WhatsApp</h2>
+          <p class="muted small"><span id="wa-contacts-count">0</span> contato(s) importado(s) da agenda do celular. Eles são usados para achar motoristas e destinos pelo nome. Clique em "Adicionar" para fixar um contato como motorista.</p>
           <div class="actions">
-            <button type="submit" class="primary">Salvar telefones</button>
+            <button id="btn-wa-sync-contacts" class="ghost">Sincronizar contatos</button>
           </div>
-          <div id="wa-phones-status" class="status"></div>
-        </form>
+          <div id="wa-contacts-status" class="status"></div>
+          <input id="wa-contacts-filter" class="input filter" placeholder="Buscar por nome ou número..." />
+          <div id="wa-contacts" class="people-list"></div>
+        </div>
 
         <div class="card">
           <h2>Meus grupos</h2>

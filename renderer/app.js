@@ -237,13 +237,18 @@ function initPreviewStep() {
   const messages = window.__previewList || [];
   const missing = messages.filter(m => m.missingPhone).length;
   summary.textContent = `${messages.length} mensagem(ns) prontas pra envio.` +
-    (missing ? ` ⚠ ${missing} sem telefone cadastrado (vão falhar; cadastre em WhatsApp → Telefones dos motoristas).` : '');
+    (missing ? ` ⚠ ${missing} sem telefone (vão falhar; cadastre em WhatsApp → Motoristas).` : '');
+  const SOURCE = {
+    cadastro: ' (cadastro)',
+    contatos: ' (contatos do WhatsApp)',
+    'contatos-novo': ' (achado nos contatos do WhatsApp, cadastrado automaticamente)'
+  };
   for (const m of messages) {
     const card = document.createElement('div');
     card.className = 'preview-card' + (m.missingPhone ? ' warn' : '');
     const dest = m.missingPhone
-      ? '<span class="warn-text">⚠ sem telefone cadastrado</span>'
-      : `${m.sendDirect ? '🧑 ' : '📞 '}${escapeHtml(m.contact)}`;
+      ? `<span class="warn-text">⚠ ${escapeHtml(m.missingReason || 'sem telefone cadastrado')}</span>`
+      : `${m.sendDirect ? '🧑 ' : '📞 '}${escapeHtml(m.contact)}${escapeHtml(SOURCE[m.contactSource] || '')}`;
     card.innerHTML = `
       <h4>${escapeHtml(m.driver)}</h4>
       <div class="meta">Rota ${escapeHtml(m.id)} → ${dest}</div>
@@ -353,9 +358,9 @@ async function renderPrioridadesConfig(container) {
 
   if (cfg.whatsapp.mode === 'baileys') {
     $('#contact-mode-hint').textContent =
-      'Conexão direta: informe o número (ex: 61999998888) ou o nome exato de um grupo.';
+      'Conexão direta: informe o número (ex: 61999998888) ou o nome exato de um contato ou grupo do WhatsApp.';
     $('#direct-mode-hint').textContent =
-      'Envia para o telefone cadastrado de cada motorista (tela WhatsApp → Telefones dos motoristas).';
+      'Envia para o telefone de cada motorista: o cadastrado na tela WhatsApp → Motoristas ou, se não tiver, o contato do WhatsApp com o mesmo nome.';
   }
 
   f.addEventListener('submit', async (ev) => {
@@ -577,7 +582,7 @@ async function initPresetFormStep() {
   const presets = (cfg.presetChat && cfg.presetChat.presets) || [];
   if (cfg.whatsapp.mode === 'baileys') {
     $('#preset-targets-hint').textContent =
-      'Conexão direta: contatos pelo número (ex: 61999998888) e grupos pelo nome exato.';
+      'Conexão direta: use o número (ex: 61999998888) ou o nome exato do contato ou grupo.';
   }
 
   // Popula o select com os templates cadastrados
@@ -980,22 +985,7 @@ async function renderWhatsapp() {
     if (ok === 1) await window.javitech.whatsapp.logout();
   });
 
-  // Telefones dos motoristas
-  $('#wa-phones').value = await window.javitech.whatsapp.getDriverPhones();
-  $('#wa-phones-form').addEventListener('submit', async ev => {
-    ev.preventDefault();
-    const st = $('#wa-phones-status');
-    const res = await window.javitech.whatsapp.saveDriverPhones($('#wa-phones').value);
-    if (res.errors.length) {
-      st.textContent = '❌ Não salvei. ' + res.errors.join(' · ');
-      st.className = 'status err';
-      return;
-    }
-    $('#wa-phones').value = await window.javitech.whatsapp.getDriverPhones();
-    st.textContent = `✓ ${res.count} telefone(s) salvo(s).`;
-    st.className = 'status ok';
-    setTimeout(() => { st.textContent = ''; }, 3000);
-  });
+  await initDriversAndContacts();
 
   // Grupos
   run($('#btn-wa-groups'), async () => {
@@ -1027,10 +1017,173 @@ async function renderWhatsapp() {
   updateWaPage();
 }
 
-window.javitech.on('wa:status', s => {
+// ----- Motoristas + contatos do WhatsApp -----
+let waDrivers = [];
+let waContacts = [];
+const MAX_ROWS = 150;
+
+// Mesmo criterio do main (src/wa/targets.js normalizeName)
+function normName(s) {
+  return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .toLowerCase().replace(/\s+/g, ' ').trim();
+}
+function fmtPhone(p) {
+  const m = String(p || '').match(/^55(\d{2})(\d{4,5})(\d{4})$/);
+  return m ? `(${m[1]}) ${m[2]}-${m[3]}` : '+' + p;
+}
+function setStatus(el, msg, type) {
+  el.textContent = msg;
+  el.className = 'status ' + (type || '');
+  if (type === 'ok') setTimeout(() => { if (el.textContent === msg) el.textContent = ''; }, 4000);
+}
+
+function matches(person, q) {
+  if (!q) return true;
+  const digits = q.replace(/\D/g, '');
+  return normName(person.name).includes(normName(q)) || (digits.length >= 3 && person.phone.includes(digits));
+}
+
+function renderDriversList() {
+  const box = $('#wa-drivers');
+  if (!box) return;
+  const q = $('#wa-drivers-filter').value;
+  const list = waDrivers.filter(d => matches(d, q));
+  box.innerHTML = list.length ? '' :
+    `<span class="muted small">${waDrivers.length ? 'Nenhum motorista com esse filtro.' : 'Nenhum motorista cadastrado ainda.'}</span>`;
+  for (const d of list.slice(0, MAX_ROWS)) {
+    const row = document.createElement('div');
+    row.className = 'person-row';
+    row.innerHTML = `<span>${escapeHtml(d.name)}</span><span class="phone">${escapeHtml(fmtPhone(d.phone))}</span>`;
+    const del = document.createElement('button');
+    del.className = 'ghost danger';
+    del.textContent = 'Remover';
+    del.addEventListener('click', async () => {
+      waDrivers = await window.javitech.whatsapp.removeDriver(d.name);
+      renderDriversList();
+      renderContactsList();
+    });
+    row.appendChild(del);
+    box.appendChild(row);
+  }
+}
+
+function renderContactsList() {
+  const box = $('#wa-contacts');
+  if (!box) return;
+  $('#wa-contacts-count').textContent = waContacts.length;
+  const q = $('#wa-contacts-filter').value;
+  const list = waContacts.filter(c => matches(c, q));
+  const driverPhones = new Set(waDrivers.map(d => d.phone));
+  box.innerHTML = list.length ? '' : `<span class="muted small">${waContacts.length
+    ? 'Nenhum contato com essa busca.'
+    : 'Nenhum contato importado ainda. Conecte e clique em "Sincronizar contatos".'}</span>`;
+  for (const c of list.slice(0, MAX_ROWS)) {
+    const row = document.createElement('div');
+    row.className = 'person-row';
+    row.innerHTML = `<span>${escapeHtml(c.name)}</span><span class="phone">${escapeHtml(fmtPhone(c.phone))}</span>`;
+    if (driverPhones.has(c.phone)) {
+      const tag = document.createElement('span');
+      tag.className = 'tag';
+      tag.textContent = '✓ motorista';
+      row.appendChild(tag);
+    } else {
+      const add = document.createElement('button');
+      add.className = 'ghost';
+      add.textContent = 'Adicionar';
+      add.title = 'Cadastrar como motorista';
+      add.addEventListener('click', async () => {
+        add.disabled = true;
+        // Ja esta salvo no WhatsApp: nao precisa salvar de novo.
+        const res = await window.javitech.whatsapp.addDriver({ name: c.name, phone: c.phone, saveToWhatsapp: false });
+        waDrivers = res.drivers;
+        renderDriversList();
+        renderContactsList();
+        setStatus($('#wa-driver-status'), `✓ ${c.name} adicionado aos motoristas.`, 'ok');
+      });
+      row.appendChild(add);
+    }
+    box.appendChild(row);
+  }
+  if (list.length > MAX_ROWS) {
+    const more = document.createElement('span');
+    more.className = 'muted small';
+    more.textContent = `Mostrando ${MAX_ROWS} de ${list.length}. Use a busca para achar os demais.`;
+    box.appendChild(more);
+  }
+}
+
+async function initDriversAndContacts() {
+  [waDrivers, waContacts] = await Promise.all([
+    window.javitech.whatsapp.drivers(),
+    window.javitech.whatsapp.contacts()
+  ]);
+  $('#wa-drivers-filter').addEventListener('input', renderDriversList);
+  $('#wa-contacts-filter').addEventListener('input', renderContactsList);
+
+  const form = $('#wa-driver-form');
+  const fName = form.elements.namedItem('name');
+  const fPhone = form.elements.namedItem('phone');
+  const fSave = form.elements.namedItem('saveToWhatsapp');
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const st = $('#wa-driver-status');
+    const btn = form.querySelector('button[type=submit]');
+    btn.disabled = true;
+    try {
+      const res = await window.javitech.whatsapp.addDriver({
+        name: fName.value,
+        phone: fPhone.value,
+        saveToWhatsapp: fSave.checked
+      });
+      waDrivers = res.drivers;
+      if (fSave.checked && !res.warning) {
+        waContacts = await window.javitech.whatsapp.contacts();
+      }
+      renderDriversList();
+      renderContactsList();
+      if (res.warning) setStatus(st, '⚠ ' + res.warning, 'err');
+      else setStatus(st, `✓ ${res.entry.name} cadastrado${fSave.checked ? ' e salvo no WhatsApp' : ''}.`, 'ok');
+      fName.value = '';
+      fPhone.value = '';
+      fName.focus();
+    } catch (e) {
+      setStatus(st, '❌ ' + cleanIpcError(e), 'err');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  const syncBtn = $('#btn-wa-sync-contacts');
+  syncBtn.addEventListener('click', async () => {
+    const st = $('#wa-contacts-status');
+    syncBtn.disabled = true;
+    setStatus(st, 'Sincronizando com o WhatsApp... pode levar alguns segundos.', '');
+    try {
+      const res = await window.javitech.whatsapp.syncContacts();
+      waContacts = await window.javitech.whatsapp.contacts();
+      renderContactsList();
+      setStatus(st, `✓ ${res.count} contato(s) importado(s).`, 'ok');
+    } catch (e) {
+      setStatus(st, '❌ ' + cleanIpcError(e), 'err');
+    } finally {
+      syncBtn.disabled = false;
+    }
+  });
+
+  renderDriversList();
+  renderContactsList();
+}
+
+window.javitech.on('wa:status', async s => {
+  const before = waState.contactsCount;
   waState = { ...waState, ...s };
   updateWaDot();
   updateWaPage();
+  // Chegaram contatos novos (sync automatico): atualiza a lista na tela.
+  if ($('#wa-contacts') && s.contactsCount !== undefined && s.contactsCount !== before) {
+    waContacts = await window.javitech.whatsapp.contacts();
+    renderContactsList();
+  }
 });
 
 // === Boot ===

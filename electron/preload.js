@@ -46,8 +46,11 @@ contextBridge.exposeInMainWorld('javitech', {
     disconnect: () => ipcRenderer.invoke('wa:disconnect'),
     logout: () => ipcRenderer.invoke('wa:logout'),
     groups: () => ipcRenderer.invoke('wa:groups'),
-    getDriverPhones: () => ipcRenderer.invoke('wa:driver-phones-get'),
-    saveDriverPhones: text => ipcRenderer.invoke('wa:driver-phones-save', text)
+    contacts: () => ipcRenderer.invoke('wa:contacts'),
+    syncContacts: () => ipcRenderer.invoke('wa:contacts-sync'),
+    drivers: () => ipcRenderer.invoke('wa:drivers-get'),
+    addDriver: input => ipcRenderer.invoke('wa:driver-add', input),
+    removeDriver: name => ipcRenderer.invoke('wa:driver-remove', name)
   },
   on: (channel, handler) => {
     const allowed = [
