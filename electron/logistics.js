@@ -9,6 +9,7 @@
 //   (url/goto/evaluate/waitForTimeout), entao o src/scraper.js funciona igual.
 
 const { WebContentsView, shell, app } = require('electron');
+const { isMlLoggedInUrl } = require('../src/ml-session');
 
 const PARTITION = 'persist:logistics';
 // Dominios que podem abrir dentro da aba (login, painel, Mercado Pago).
@@ -36,7 +37,11 @@ class Logistics {
     this.visible = false;
     this.homeUrl = null;
     this.onNav = () => {};
+    this.lastNav = { url: '', title: '', canGoBack: false, loading: false, loggedIn: false, started: false };
   }
+
+  // Ultimo estado conhecido da aba (pra tela que acabou de abrir).
+  state() { return this.lastNav; }
 
   attach(win, homeUrl, onNav) {
     this.win = win;
@@ -71,12 +76,16 @@ class Logistics {
     });
     const emitNav = () => {
       if (wc.isDestroyed()) return;
-      this.onNav({
-        url: wc.getURL(),
+      const url = wc.getURL();
+      this.lastNav = {
+        url,
         title: wc.getTitle(),
         canGoBack: wc.navigationHistory ? wc.navigationHistory.canGoBack() : wc.canGoBack(),
-        loading: wc.isLoading()
-      });
+        loading: wc.isLoading(),
+        loggedIn: isMlLoggedInUrl(url),
+        started: true
+      };
+      this.onNav(this.lastNav);
     };
     ['did-navigate', 'did-navigate-in-page', 'did-start-loading', 'did-stop-loading', 'page-title-updated']
       .forEach(ev => wc.on(ev, emitNav));

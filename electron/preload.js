@@ -30,7 +30,7 @@ contextBridge.exposeInMainWorld('javitech', {
     findRoutes: () => ipcRenderer.invoke('rpa:find-routes'),
     extract: opts => ipcRenderer.invoke('rpa:extract', opts),
     preview: () => ipcRenderer.invoke('rpa:preview'),
-    send: () => ipcRenderer.invoke('rpa:send'),
+    send: opts => ipcRenderer.invoke('rpa:send', opts),
     retryFailed: () => ipcRenderer.invoke('rpa:retry-failed'),
     abort: () => ipcRenderer.invoke('rpa:abort'),
     close: () => ipcRenderer.invoke('rpa:close')
@@ -45,7 +45,8 @@ contextBridge.exposeInMainWorld('javitech', {
   logistics: {
     show: bounds => ipcRenderer.invoke('logistics:show', bounds),
     hide: () => ipcRenderer.invoke('logistics:hide'),
-    navigate: action => ipcRenderer.invoke('logistics:navigate', action)
+    navigate: action => ipcRenderer.invoke('logistics:navigate', action),
+    state: () => ipcRenderer.invoke('logistics:state')
   },
   whatsapp: {
     state: () => ipcRenderer.invoke('wa:state'),

@@ -23,7 +23,6 @@ function escapeHtml(s) {
 let RPAS_CACHE = null;
 let prioridadeStep = null;       // null | 'login' | 'modo' | 'extract' | 'preview' | 'progress' | 'done'
 let prioridadeBound = false;
-let okCount = 0, failCount = 0;
 
 let presetStep = null;
 let presetBound = false;
@@ -49,7 +48,11 @@ function render() {
   const route = parseHash();
   unmountLogistics();
   view.innerHTML = '';
-  view.classList.toggle('full', route.kind === 'logistics');
+  // Telas com o Mercado Livre: ocupam tudo e o menu vira so icones.
+  const full = route.kind === 'logistics' ||
+    (route.kind === 'rpa' && route.rpaId === 'enviar-prioridades' && route.subtab === 'executar');
+  view.classList.toggle('full', full);
+  $('.app').classList.toggle('compact', full);
   if (route.kind === 'home') renderHome();
   else if (route.kind === 'logistics') renderLogistics();
   else if (route.kind === 'whatsapp') renderWhatsapp();
@@ -60,6 +63,25 @@ function render() {
 window.addEventListener('hashchange', render);
 
 // ============== Sidebar ==============
+// Icones de linha (24x24, cor do texto).
+const ICONS = {
+  home: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/>',
+  truck: '<path d="M2 6h12v10H2z"/><path d="M14 9h4l4 4v3h-8"/><circle cx="6" cy="17.5" r="2"/><circle cx="17" cy="17.5" r="2"/>',
+  chat: '<path d="M21 12a8.5 8.5 0 0 1-12.4 7.6L3 21l1.5-5.2A8.5 8.5 0 1 1 21 12z"/>',
+  box: '<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>',
+  phone: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/>',
+  bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>'
+};
+const RPA_ICON = { 'enviar-prioridades': 'truck', 'chat-preset': 'chat' };
+
+function iconSvg(name) {
+  return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ICONS.bolt}</svg>`;
+}
+
+function fillIcons(root) {
+  $$('.ico[data-icon]', root).forEach(el => { el.innerHTML = iconSvg(el.dataset.icon); });
+}
+
 async function renderSidebar() {
   if (!RPAS_CACHE) RPAS_CACHE = await window.javitech.rpas.list();
   const nav = $('#apps-nav');
@@ -68,10 +90,12 @@ async function renderSidebar() {
     const a = document.createElement('a');
     a.dataset.rpaId = rpa.id;
     a.href = rpa.enabled ? `#/rpa/${rpa.id}` : '#';
-    a.textContent = rpa.title;
+    a.title = rpa.title;
+    a.innerHTML = `<span class="ico">${iconSvg(RPA_ICON[rpa.id] || 'bolt')}</span><span class="lbl">${escapeHtml(rpa.title)}</span>`;
     if (!rpa.enabled) a.classList.add('disabled');
     nav.appendChild(a);
   }
+  fillIcons(document);
 }
 
 function highlightSidebar(route) {
@@ -115,6 +139,8 @@ async function renderRpaPage(rpaId, subtab) {
   if (!rpa.enabled) { go('/'); return; }
 
   view.appendChild(tpl('tpl-rpa-page'));
+  view.firstElementChild.classList.toggle('fill',
+    rpaId === 'enviar-prioridades' && (!subtab || subtab === 'executar'));
   $('#rpa-title').textContent = rpa.title;
   $('#rpa-desc').textContent = rpa.description;
 
@@ -141,235 +167,544 @@ async function renderRpaPage(rpaId, subtab) {
 }
 
 // ============== ENVIAR PRIORIDADES - EXECUTAR ==============
-function renderPrioridadesExecutar(container) {
+// Tela dividida: Mercado Livre (Logistics) a esquerda, painel de passos a
+// direita. Em "Conferir" e "Enviar" o painel ocupa a tela toda.
+const STEP_TPL = {
+  login: 'tpl-step-login',
+  modo: 'tpl-step-modo',
+  extract: 'tpl-step-extract',
+  preview: 'tpl-step-preview',
+  progress: 'tpl-step-progress',
+  done: 'tpl-step-progress'
+};
+const STEP_INDEX = { login: 0, modo: 1, extract: 2, preview: 3, progress: 4, done: 4 };
+const WIDE_STEPS = new Set(['preview', 'progress', 'done']);
+
+let runnerState = 'idle';      // ultimo 'runner:state' do main
+let runCfg = null;             // config lida ao abrir a tela
+let runOpened = false;         // runner ja ligado a aba do ML
+let loginBusy = false;
+let loginAutoStarted = false;
+let previewSel = null;         // Set de ids marcados no "Conferir"
+let runData = { items: [], status: {}, summary: null }; // envio atual
+
+function isEmbeddedMl() { return !(runCfg && runCfg.ml && runCfg.ml.useExternalBrowser); }
+function isDirectWa() { return waState.mode === 'baileys'; }
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+async function renderPrioridadesExecutar(container) {
   container.appendChild(tpl('tpl-prioridades-executar'));
-  prioridadeStep = 'login';
-  bindPrioridadeEvents();
-  showStep('login');
+  bindLogisticsBar($('#run-ml'));
+  [runCfg, mlState] = await Promise.all([
+    window.javitech.settings.get(),
+    window.javitech.logistics.state()
+  ]);
+  if (!$('#run')) return; // usuario ja saiu da tela
+  updateLogisticsBars();
+  updateRunStatus();
+  // Voltando pra tela no meio de um processo: retoma de onde estava.
+  if (runnerState === 'sending') showStep('progress');
+  else if (runnerState === 'extracting') showStep('extract');
+  else if (runnerState === 'previewing' && window.__previewList) showStep('preview');
+  else showStep('login');
 }
 
 function showStep(step) {
   prioridadeStep = step;
+  const run = $('#run');
   const container = $('#prioridade-step');
-  if (!container) return;
-  unmountLogistics();
+  if (!run || !container) return;
+
+  const noMl = !isEmbeddedMl();
+  run.classList.toggle('no-ml', noMl);
+  run.classList.toggle('wide', WIDE_STEPS.has(step));
+  if (noMl || WIDE_STEPS.has(step)) unmountLogistics();
+  else mountLogistics($('#run-ml-frame'));
+
+  const idx = STEP_INDEX[step];
+  $$('#stepper li').forEach((li, i) => {
+    li.classList.toggle('done', i < idx || step === 'done');
+    li.classList.toggle('current', i === idx && step !== 'done');
+  });
+
   container.innerHTML = '';
-  const map = {
-    login: 'tpl-step-login',
-    modo: 'tpl-step-modo',
-    extract: 'tpl-step-extract',
-    preview: 'tpl-step-preview',
-    progress: 'tpl-step-progress',
-    done: 'tpl-step-done'
-  };
-  container.appendChild(tpl(map[step]));
+  container.appendChild(tpl(STEP_TPL[step]));
   if (step === 'login') initLoginStep();
   if (step === 'modo') initModoStep();
+  if (step === 'extract') initExtractStep();
   if (step === 'preview') initPreviewStep();
-  if (step === 'progress') initProgressStep();
-  if (step === 'done') initDoneStep();
+  if (step === 'progress' || step === 'done') initProgressStep();
 }
 
+// ----- Status (chips no topo + checklist do passo Entrar) -----
+function mlStatusInfo() {
+  if (!isEmbeddedMl()) {
+    return { cls: 'pending', text: 'navegador separado', detail: 'Faça login no navegador que abriu e clique em Continuar.' };
+  }
+  if (mlState.loggedIn) return { cls: 'on', text: 'logado', detail: 'Painel de envios aberto ao lado.' };
+  if (!mlState.started || mlState.loading) return { cls: 'pending', text: 'carregando...', detail: 'Abrindo o Mercado Livre ao lado...' };
+  return { cls: 'off', text: 'faça login', detail: '← Faça login no Mercado Livre ao lado. Só precisa na primeira vez.' };
+}
+
+function waStatusInfo() {
+  if (!isDirectWa()) {
+    return { cls: 'pending', text: 'modo navegador', detail: 'Abre num navegador separado. Escaneie o QR Code se pedir.' };
+  }
+  const s = waState.status;
+  if (s === 'open') return { cls: 'on', text: 'conectado', detail: 'Conexão direta ativa.' };
+  if (s === 'qr') return { cls: 'pending', text: 'ler QR Code', detail: 'No celular: WhatsApp → Dispositivos conectados → Conectar dispositivo, e aponte para o QR abaixo.' };
+  if (s === 'connecting' || s === 'reconnecting') return { cls: 'pending', text: 'conectando...', detail: 'Conectando ao WhatsApp...' };
+  return { cls: 'off', text: 'desconectado', detail: 'Conecte para poder enviar. Dá para ler as rotas mesmo assim.' };
+}
+
+function setChip(el, label, info) {
+  if (!el) return;
+  el.className = 'chip ' + info.cls;
+  el.innerHTML = `<i class="dot ${info.cls}"></i>${escapeHtml(label)}: <strong>${escapeHtml(info.text)}</strong>`;
+  el.title = info.detail;
+}
+
+function updateRunStatus() {
+  const ml = mlStatusInfo();
+  const wa = waStatusInfo();
+  setChip($('#st-ml'), 'Mercado Livre', ml);
+  setChip($('#st-wa'), 'WhatsApp', wa);
+
+  if (prioridadeStep === 'login' && $('#chk-ml')) {
+    $('#chk-ml').className = ml.cls;
+    $('#chk-ml-text').textContent = ml.detail;
+    $('#chk-wa').className = wa.cls;
+    $('#chk-wa-text').textContent = wa.detail;
+    const qr = $('#login-qr');
+    const showQr = isDirectWa() && waState.status === 'qr' && waState.qr;
+    qr.classList.toggle('hidden', !showQr);
+    if (showQr) qr.querySelector('img').src = waState.qr;
+    $('#btn-wa-connect-inline').classList.toggle('hidden',
+      !isDirectWa() || !['disconnected', 'logged-out'].includes(waState.status));
+    $('#btn-login-done').disabled = loginBusy || (isEmbeddedMl() && !mlState.loggedIn);
+
+    // Logado no ML (pagina ja carregada): segue sozinho.
+    if (isEmbeddedMl() && runOpened && mlState.loggedIn && !mlState.loading && !loginAutoStarted && !loginBusy) {
+      loginAutoStarted = true;
+      continueAfterLogin(true);
+    }
+  }
+  if (prioridadeStep === 'preview') updatePreviewBanner();
+}
+
+// ----- Passo 1: Entrar -----
 function initLoginStep() {
-  const btnOpen = $('#btn-open-browser');
-  const btnDone = $('#btn-login-done');
+  loginAutoStarted = false;
+  loginBusy = false;
+  runOpened = false;
   const logEl = $('#login-log');
-  let embedded = true;
-  appendLog(logEl, 'Aguardando você clicar em "Abrir e fazer login".');
-  window.javitech.settings.get().then(cfg => {
-    embedded = !cfg.ml.useExternalBrowser;
-    const direct = cfg.whatsapp.mode === 'baileys';
-    if (embedded) {
-      $('#login-ml-item').innerHTML = 'Mercado Livre — <span class="muted">abre aqui mesmo, logo abaixo (Logistics). Faça login se pedir.</span>';
-    }
-    if (direct) {
-      $('#login-wa-item').innerHTML = 'WhatsApp — <span class="muted">usa a conexão direta (sem navegador). Status na tela "WhatsApp" do menu.</span>';
-    } else {
-      $('#login-wa-item').innerHTML = 'WhatsApp Web — <span class="muted">abre num navegador separado; escaneie o QR Code se for a primeira vez.</span>';
-    }
+  $('#btn-login-done').addEventListener('click', () => continueAfterLogin(false));
+  $('#btn-wa-connect-inline').addEventListener('click', async ev => {
+    ev.currentTarget.disabled = true;
+    try { await window.javitech.whatsapp.connect(); }
+    catch (e) { appendLog($('#login-log'), 'Erro: ' + cleanIpcError(e), 'error'); }
+    finally { const b = $('#btn-wa-connect-inline'); if (b) b.disabled = false; }
   });
+  updateRunStatus();
+  // Liga o robo a aba do ML (e abre o WhatsApp Web, se for o modo navegador).
+  window.javitech.prioridade.openBrowsers()
+    .then(() => { runOpened = true; updateRunStatus(); })
+    .catch(e => appendLog(logEl, 'Erro ao abrir: ' + cleanIpcError(e), 'error'));
+}
 
-  btnOpen.addEventListener('click', async () => {
-    btnOpen.disabled = true;
-    btnOpen.textContent = 'Abrindo...';
-    try {
-      await window.javitech.prioridade.openBrowsers();
-      if (embedded) {
-        const box = $('#login-logistics');
-        box.classList.remove('hidden');
-        mountLogistics(box);
-      }
-    } catch (e) {
-      appendLog(logEl, 'Erro: ' + cleanIpcError(e), 'error');
-      btnOpen.disabled = false;
-      btnOpen.textContent = 'Abrir e fazer login';
+async function continueAfterLogin(auto) {
+  if (loginBusy) return;
+  loginBusy = true;
+  updateRunStatus();
+  const logEl = $('#login-log');
+  try {
+    if (!runOpened) { await window.javitech.prioridade.openBrowsers(); runOpened = true; }
+    appendLog(logEl, 'Procurando as rotas do dia...');
+    let list = await window.javitech.prioridade.findRoutes();
+    // Logo depois do login a lista pode ainda estar montando: tenta de novo.
+    if (auto && list.length === 0) {
+      await sleep(3000);
+      if (prioridadeStep !== 'login') return;
+      list = await window.javitech.prioridade.findRoutes();
     }
-  });
+    window.__routesFound = list;
+    if (prioridadeStep === 'login') showStep('modo');
+  } catch (e) {
+    appendLog(logEl, 'Erro: ' + cleanIpcError(e), 'error');
+  } finally {
+    loginBusy = false;
+    updateRunStatus();
+  }
+}
 
-  btnDone.addEventListener('click', async () => {
-    btnDone.disabled = true;
-    appendLog(logEl, 'Procurando rotas do dia...');
+// ----- Passo 2: Escolher -----
+async function initModoStep() {
+  const list = window.__routesFound || [];
+  const st = await window.javitech.sentToday.load();
+  if (prioridadeStep !== 'modo' || !$('#cnt-todas')) return;
+  const sent = new Set((st.ids || []).map(String));
+  const novas = list.filter(r => !sent.has(String(r.id))).length;
+  $('#cnt-todas').textContent = list.length;
+  $('#cnt-novas').textContent = novas;
+
+  const summary = $('#modo-summary');
+  const btnNovas = $('.modo-btn[data-modo="novas"]');
+  const btnTodas = $('.modo-btn[data-modo="todas"]');
+  if (list.length === 0) {
+    summary.textContent = 'Nenhuma rota encontrada no monitoramento. Confira a tela ao lado e clique em "Procurar rotas de novo".';
+    btnNovas.disabled = true;
+    btnTodas.disabled = true;
+  } else {
+    summary.textContent = `${list.length} rota(s) no monitoramento · ${list.length - novas} já recebeu(ram) mensagem hoje.`;
+    if (novas === 0) btnNovas.disabled = true;
+  }
+  btnNovas.addEventListener('click', () => startExtract(true));
+  btnTodas.addEventListener('click', () => startExtract(false));
+
+  const refresh = $('#btn-refresh-routes');
+  refresh.addEventListener('click', async () => {
+    refresh.disabled = true;
+    refresh.textContent = 'Procurando...';
     try {
-      const list = await window.javitech.prioridade.findRoutes();
-      window.__routesFound = list;
-      showStep('modo');
+      window.__routesFound = await window.javitech.prioridade.findRoutes();
+      if (prioridadeStep === 'modo') showStep('modo');
     } catch (e) {
-      appendLog(logEl, 'Erro: ' + e.message, 'error');
-      btnDone.disabled = false;
+      const log = $('#modo-log');
+      log.classList.remove('hidden');
+      appendLog(log, 'Erro: ' + cleanIpcError(e), 'error');
+      refresh.disabled = false;
+      refresh.textContent = '↻ Procurar rotas de novo';
     }
   });
 }
 
-function initModoStep() {
-  const summary = $('#modo-summary');
-  const list = window.__routesFound || [];
-  window.javitech.sentToday.load().then(st => {
-    summary.textContent = `Encontradas ${list.length} rota(s). ${st.entries.length} já enviada(s) hoje.`;
-  });
+// ----- Passo 3: Ler rotas -----
+async function startExtract(onlyNew) {
+  previewSel = null;
+  window.__previewList = null;
+  showStep('extract');
+  try {
+    await window.javitech.prioridade.extract({ onlyNew });
+    window.__previewList = await window.javitech.prioridade.preview();
+    if (prioridadeStep === 'extract') showStep('preview');
+  } catch (e) {
+    const log = $('#extract-log');
+    if (log) appendLog(log, 'Erro: ' + cleanIpcError(e), 'error');
+    const stop = $('#btn-extract-stop');
+    if (stop) {
+      stop.textContent = 'Voltar';
+      stop.className = 'ghost';
+      stop.disabled = false;
+      stop.onclick = () => showStep('modo');
+    }
+  }
+}
 
-  $$('.modo-btn').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const modo = btn.dataset.modo;
-      if (modo === 'cancelar') {
-        await window.javitech.prioridade.close();
-        go('/');
-        return;
-      }
-      showStep('extract');
-      try {
-        await window.javitech.prioridade.extract({ onlyNew: modo === 'novas' });
-        await window.javitech.prioridade.preview();
-        showStep('preview');
-      } catch (e) {
-        const log = $('#extract-log') || $('#login-log');
-        if (log) appendLog(log, 'Erro: ' + e.message, 'error');
-      }
-    });
-  });
+function initExtractStep() {
+  const stop = $('#btn-extract-stop');
+  stop.onclick = async () => {
+    stop.disabled = true;
+    stop.textContent = 'Parando...';
+    await window.javitech.prioridade.abort();
+  };
+}
+
+// ----- Passo 4: Conferir -----
+const SOURCE_LABEL = {
+  cadastro: 'Motorista cadastrado',
+  contatos: 'Contato do WhatsApp',
+  'contatos-novo': 'Achado nos contatos · cadastrado agora'
+};
+
+function titleName(s) {
+  const small = new Set(['da', 'de', 'do', 'das', 'dos', 'e']);
+  return String(s || '').toLowerCase().split(/\s+/).filter(Boolean)
+    .map((w, i) => (i > 0 && small.has(w)) ? w : w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
+function fmtDest(m) {
+  if (!m.contact) return '—';
+  return /^55\d{10,11}$/.test(m.contact) ? fmtPhone(m.contact) : m.contact;
+}
+
+function previewItems() { return window.__previewList || []; }
+
+function selectedIds() {
+  return previewItems()
+    .filter(m => !m.missingPhone && previewSel.has(String(m.id)))
+    .map(m => String(m.id));
 }
 
 function initPreviewStep() {
-  const list = $('#preview-list');
-  const summary = $('#preview-summary');
-  const messages = window.__previewList || [];
-  const missing = messages.filter(m => m.missingPhone).length;
-  summary.textContent = `${messages.length} mensagem(ns) prontas pra envio.` +
-    (missing ? ` ⚠ ${missing} sem telefone (vão falhar; cadastre em WhatsApp → Motoristas).` : '');
-  const SOURCE = {
-    cadastro: ' (cadastro)',
-    contatos: ' (contatos do WhatsApp)',
-    'contatos-novo': ' (achado nos contatos do WhatsApp, cadastrado automaticamente)'
-  };
-  for (const m of messages) {
-    const card = document.createElement('div');
-    card.className = 'preview-card' + (m.missingPhone ? ' warn' : '');
-    const dest = m.missingPhone
-      ? `<span class="warn-text">⚠ ${escapeHtml(m.missingReason || 'sem telefone cadastrado')}</span>`
-      : `${m.sendDirect ? '🧑 ' : '📞 '}${escapeHtml(m.contact)}${escapeHtml(SOURCE[m.contactSource] || '')}`;
-    card.innerHTML = `
-      <h4>${escapeHtml(m.driver)}</h4>
-      <div class="meta">Rota ${escapeHtml(m.id)} → ${dest}</div>
-      <pre>${escapeHtml(m.message)}</pre>
-    `;
-    list.appendChild(card);
+  if (!previewSel) {
+    previewSel = new Set(previewItems().filter(m => !m.missingPhone).map(m => String(m.id)));
   }
+  $('#chk-all').addEventListener('change', ev => {
+    for (const m of previewItems()) {
+      if (m.missingPhone) continue;
+      if (ev.target.checked) previewSel.add(String(m.id)); else previewSel.delete(String(m.id));
+    }
+    renderPreviewRows();
+  });
   $('#btn-back-modo').addEventListener('click', () => showStep('modo'));
   $('#btn-send').addEventListener('click', async () => {
+    const ids = selectedIds();
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    runData = { items: previewItems().filter(m => idSet.has(String(m.id))), status: {}, summary: null };
     showStep('progress');
-    okCount = 0; failCount = 0;
-    try { await window.javitech.prioridade.send(); }
+    try { await window.javitech.prioridade.send({ ids }); }
     catch (e) { console.error(e); }
   });
+  renderPreviewRows();
+  updatePreviewBanner();
+}
+
+function renderPreviewRows() {
+  const tbody = $('#preview-rows');
+  if (!tbody) return;
+  const items = previewItems();
+  const canRegister = isDirectWa();
+  tbody.innerHTML = '';
+
+  if (items.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" class="muted">Nenhuma rota com paradas para avisar.</td></tr>';
+  }
+
+  for (const m of items) {
+    const id = String(m.id);
+    const tr = document.createElement('tr');
+    if (m.missingPhone) tr.className = 'warn';
+    tr.innerHTML = `
+      <td class="c-check"><input type="checkbox" ${previewSel.has(id) && !m.missingPhone ? 'checked' : ''} ${m.missingPhone ? 'disabled' : ''} /></td>
+      <td><strong>${escapeHtml(m.driver)}</strong><div class="muted small">Rota ${escapeHtml(id)}</div></td>
+      <td class="mono">${escapeHtml(fmtDest(m))}</td>
+      <td class="c-num">${m.stops == null ? '' : m.stops}</td>
+      <td class="c-sit"></td>
+      <td class="c-act"><button type="button" class="link">Ver mensagem</button></td>`;
+
+    const sit = tr.querySelector('.c-sit');
+    if (!m.missingPhone) {
+      const label = !m.sendDirect ? 'Contato fixo'
+        : (SOURCE_LABEL[m.contactSource] || (isDirectWa() ? '' : 'Busca pelo nome no WhatsApp Web'));
+      sit.innerHTML = `<span class="src ${m.contactSource === 'contatos-novo' ? 'new' : ''}">${escapeHtml(label)}</span>`;
+    } else if (canRegister && m.sendDirect) {
+      sit.innerHTML = `
+        <div class="warn-text small">Sem telefone</div>
+        <form class="reg-form">
+          <input class="input sm" placeholder="Telefone com DDD" inputmode="tel" />
+          <button type="submit" class="primary sm">Cadastrar</button>
+        </form>
+        <div class="error-text small reg-err"></div>`;
+      const form = sit.querySelector('form');
+      form.addEventListener('submit', ev => {
+        ev.preventDefault();
+        registerFromPreview(m, form.querySelector('input'), form.querySelector('button'), sit.querySelector('.reg-err'));
+      });
+    } else {
+      sit.innerHTML = `<span class="warn-text small">${escapeHtml(m.missingReason || 'Sem destino. Configure o contato em Configurações.')}</span>`;
+    }
+
+    tr.querySelector('input[type=checkbox]').addEventListener('change', ev => {
+      if (ev.target.checked) previewSel.add(id); else previewSel.delete(id);
+      updatePreviewSummary();
+    });
+
+    const msgRow = document.createElement('tr');
+    msgRow.className = 'msg-row hidden';
+    msgRow.innerHTML = `<td></td><td colspan="5"><pre>${escapeHtml(m.message)}</pre></td>`;
+    const toggle = tr.querySelector('.c-act button');
+    toggle.addEventListener('click', () => {
+      msgRow.classList.toggle('hidden');
+      toggle.textContent = msgRow.classList.contains('hidden') ? 'Ver mensagem' : 'Esconder';
+    });
+
+    tbody.appendChild(tr);
+    tbody.appendChild(msgRow);
+  }
+  updatePreviewSummary();
+}
+
+function updatePreviewSummary() {
+  const items = previewItems();
+  const n = selectedIds().length;
+  const missing = items.filter(m => m.missingPhone).length;
+  const summary = $('#preview-summary');
+  if (summary) {
+    summary.textContent = `${items.length} rota(s) com paradas · ${n} marcada(s) para envio` +
+      (missing ? ` · ⚠ ${missing} sem telefone (cadastre na própria linha)` : '');
+  }
+  const btn = $('#btn-send');
+  if (btn) {
+    btn.textContent = n ? `Enviar ${n} mensagem(ns)` : 'Nada marcado';
+    btn.disabled = n === 0;
+  }
+  const all = $('#chk-all');
+  if (all) {
+    const selectable = items.filter(m => !m.missingPhone).length;
+    all.checked = selectable > 0 && n === selectable;
+    all.indeterminate = n > 0 && n < selectable;
+  }
+}
+
+function updatePreviewBanner() {
+  const banner = $('#preview-banner');
+  if (!banner) return;
+  const needConn = isDirectWa() && waState.status !== 'open';
+  banner.classList.toggle('hidden', !needConn);
+  if (!needConn) { banner.innerHTML = ''; return; }
+  const info = waStatusInfo();
+  const showQr = waState.status === 'qr' && waState.qr;
+  const canConnect = ['disconnected', 'logged-out'].includes(waState.status);
+  banner.innerHTML = `
+    <div class="grow"><strong>WhatsApp ${escapeHtml(info.text)}.</strong> <span class="small">${escapeHtml(info.detail)}</span></div>
+    ${showQr ? `<div class="qr-box qr-sm"><img src="${waState.qr}" alt="QR Code do WhatsApp" /></div>` : ''}
+    ${canConnect ? '<button type="button" class="primary sm" id="btn-banner-connect">Conectar</button>' : ''}`;
+  const btn = $('#btn-banner-connect');
+  if (btn) {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try { await window.javitech.whatsapp.connect(); }
+      catch (e) { btn.disabled = false; btn.textContent = 'Tentar de novo'; }
+    });
+  }
+}
+
+async function registerFromPreview(m, input, btn, errEl) {
+  errEl.textContent = '';
+  btn.disabled = true;
+  try {
+    const res = await window.javitech.whatsapp.addDriver({
+      name: titleName(m.driver),
+      phone: input.value,
+      // So salva na agenda do celular se a conexao direta estiver ativa.
+      saveToWhatsapp: isDirectWa() && waState.status === 'open'
+    });
+    window.__previewList = await window.javitech.prioridade.preview();
+    previewSel.add(String(m.id));
+    renderPreviewRows();
+    if (res.warning) {
+      const banner = $('#preview-banner');
+      banner.classList.remove('hidden');
+      banner.innerHTML = `<div class="grow small">⚠ ${escapeHtml(res.warning)}</div>`;
+    }
+  } catch (e) {
+    errEl.textContent = cleanIpcError(e);
+    btn.disabled = false;
+  }
+}
+
+// ----- Passo 5: Enviar (e resultado) -----
+function sendStatusCell(s) {
+  if (!s) return '<span class="muted">⏳ Na fila</span>';
+  if (s.status === 'sending') return '<span class="st-sending">✉ Enviando...</span>';
+  if (s.status === 'success') return '<span class="st-ok">✓ Enviado</span>';
+  return `<span class="st-fail">✗ ${escapeHtml(s.error || 'Falhou')}</span>`;
 }
 
 function initProgressStep() {
-  $('#btn-abort').addEventListener('click', async () => {
+  const tbody = $('#send-rows');
+  for (const m of runData.items) {
+    const tr = document.createElement('tr');
+    tr.dataset.id = String(m.id);
+    tr.innerHTML = `
+      <td><strong>${escapeHtml(m.driver)}</strong><div class="muted small">Rota ${escapeHtml(m.id)}</div></td>
+      <td class="mono c-dest">${escapeHtml(fmtDest(m))}</td>
+      <td class="c-sit">${sendStatusCell(runData.status[String(m.id)])}</td>`;
+    tbody.appendChild(tr);
+  }
+  const abort = $('#btn-abort');
+  abort.addEventListener('click', async () => {
+    abort.disabled = true;
+    abort.textContent = 'Parando...';
     await window.javitech.prioridade.abort();
   });
+  updateSendCounters();
+  if (runData.summary) finishSendView();
 }
 
-function initDoneStep() {
-  const summary = window.__sendSummary || { ok: 0, fail: 0, total: 0 };
-  $('#done-summary').innerHTML = `
-    Enviadas: <strong class="success">${summary.ok}</strong>
-    &middot; Falhas: <strong class="error">${summary.fail}</strong>
-    &middot; Total: <strong>${summary.total}</strong>
-    ${summary.aborted ? '<div class="muted small">Envio interrompido pelo botão Abortar.</div>' : ''}
-  `;
+function updateSendCounters(e) {
+  const all = Object.values(runData.status);
+  const ok = all.filter(s => s.status === 'success').length;
+  const fail = all.filter(s => s.status === 'failed').length;
+  const total = runData.items.length || (e && e.total) || 0;
+  const done = ok + fail;
+  const bar = $('#send-bar'), counter = $('#send-counter');
+  if (bar) bar.style.width = (total ? (done / total) * 100 : 0) + '%';
+  if (counter) counter.textContent = `${done} / ${total}`;
+  const sOk = $('#stat-ok'); if (sOk) sOk.textContent = `✓ ${ok}`;
+  const sFail = $('#stat-fail'); if (sFail) sFail.textContent = `✗ ${fail}`;
+}
+
+function finishSendView() {
+  const s = runData.summary;
+  if (!s || !$('#send-title')) return;
+  $('#send-title').textContent = s.aborted ? 'Envio interrompido' : 'Concluído';
+  $('#send-sub').innerHTML = `Enviadas: <strong class="success-text">${s.ok}</strong> · Falhas: <strong class="error-text">${s.fail}</strong> · Total: <strong>${s.total}</strong>`;
+  $('#btn-abort').classList.add('hidden');
+  $('#btn-go-history').classList.remove('hidden');
+  $('#btn-new-run').classList.remove('hidden');
+  $('#btn-go-history').onclick = () => go('/rpa/enviar-prioridades/historico');
+  $('#btn-new-run').onclick = () => showStep('login');
   const retry = $('#btn-retry-failed');
-  if (summary.fail > 0) {
-    retry.textContent = `Reenviar ${summary.fail} falha(s)`;
+  const failedItems = runData.items.filter(m => (runData.status[String(m.id)] || {}).status === 'failed');
+  if (s.fail > 0) {
+    retry.textContent = `Reenviar ${s.fail} falha(s)`;
     retry.classList.remove('hidden');
-    retry.addEventListener('click', async () => {
+    retry.onclick = async () => {
+      runData = { items: failedItems, status: {}, summary: null };
       showStep('progress');
-      okCount = 0; failCount = 0;
       try { await window.javitech.prioridade.retryFailed(); }
       catch (e) { console.error(e); }
-    });
+    };
   }
-  $('#btn-new-run').addEventListener('click', async () => {
-    await window.javitech.prioridade.close();
-    go('/');
-  });
-  $('#btn-go-history').addEventListener('click', () =>
-    go('/rpa/enviar-prioridades/historico'));
+  $$('#stepper li').forEach(li => { li.classList.add('done'); li.classList.remove('current'); });
 }
 
 function bindPrioridadeEvents() {
   if (prioridadeBound) return;
   prioridadeBound = true;
 
-  window.javitech.on('runner:browsers-opened', e => {
-    if (prioridadeStep !== 'login') return;
-    const btnOpen = $('#btn-open-browser');
-    const btnDone = $('#btn-login-done');
-    const logEl = $('#login-log');
-    if (btnOpen) btnOpen.classList.add('hidden');
-    if (btnDone) btnDone.classList.remove('hidden');
-    const ml = e && e.embedded ? 'no Mercado Livre (aqui embaixo)' : 'no Mercado Livre';
-    const wa = e && e.mode === 'web' ? ' e no WhatsApp Web (no navegador)' : '';
-    if (logEl) appendLog(logEl, `Pronto! Faça login ${ml}${wa} e clique em "Já fiz login, prosseguir".`);
-  });
+  window.javitech.on('runner:state', s => { runnerState = s; });
+
+  window.javitech.on('runner:browsers-opened', () => { runOpened = true; updateRunStatus(); });
 
   window.javitech.on('runner:log', e => {
-    const target = $('#login-log') || $('#extract-log') || $('#send-log');
+    const target = $('#login-log') || $('#extract-log');
     if (target) appendLog(target, e.message, e.level);
   });
 
   window.javitech.on('runner:routes-found', list => { window.__routesFound = list; });
 
   window.javitech.on('runner:extract-progress', e => {
-    const bar = $('#extract-bar'), counter = $('#extract-counter'), log = $('#extract-log');
-    const pct = (e.index / e.total) * 100;
-    if (bar) bar.style.width = pct + '%';
+    const bar = $('#extract-bar'), counter = $('#extract-counter'), cur = $('#extract-current');
+    if (bar) bar.style.width = ((e.index / e.total) * 100) + '%';
     if (counter) counter.textContent = `${e.index} / ${e.total}`;
-    if (log) appendLog(log, `Extraindo rota ${e.route.id}...`);
+    if (cur) cur.textContent = `Lendo rota ${e.route.id}${e.route.driver ? ' · ' + e.route.driver : ''}`;
   });
 
   window.javitech.on('runner:preview-ready', list => { window.__previewList = list; });
 
   window.javitech.on('runner:send-progress', e => {
-    if (prioridadeStep !== 'progress') return;
-    const bar = $('#send-bar'), counter = $('#send-counter'), log = $('#send-log');
-    const pct = (e.index / e.total) * 100;
-    if (bar) bar.style.width = pct + '%';
-    if (counter) counter.textContent = `${e.index} / ${e.total}`;
-    if (e.status === 'success') {
-      okCount++;
-      const stat = $('#stat-ok'); if (stat) stat.textContent = `✓ ${okCount}`;
-      if (log) appendLog(log, `[${e.route.id}] ✓ ${e.route.driver} → ${e.route.contact}`);
-    } else if (e.status === 'failed') {
-      failCount++;
-      const stat = $('#stat-fail'); if (stat) stat.textContent = `✗ ${failCount}`;
-      if (log) appendLog(log, `[${e.route.id}] ✗ ${e.route.driver}: ${e.error}`, 'error');
-    } else if (e.status === 'sending') {
-      if (log) appendLog(log, `Enviando ${e.route.driver}...`);
+    const id = String(e.route.id);
+    runData.status[id] = { status: e.status, error: e.error };
+    if (!runData.items.some(m => String(m.id) === id)) runData.items.push(e.route);
+    const tr = document.querySelector(`#send-rows tr[data-id="${CSS.escape(id)}"]`);
+    if (tr) {
+      tr.querySelector('.c-sit').innerHTML = sendStatusCell(runData.status[id]);
+      tr.querySelector('.c-dest').textContent = fmtDest(e.route);
+      if (e.status === 'sending') tr.scrollIntoView({ block: 'nearest' });
     }
+    updateSendCounters(e);
   });
 
   window.javitech.on('runner:send-done', e => {
-    window.__sendSummary = e;
-    showStep('done');
+    runData.summary = e;
+    if (prioridadeStep === 'progress') {
+      prioridadeStep = 'done';
+      finishSendView();
+    }
   });
 }
 
@@ -941,8 +1276,10 @@ async function renderPresetHistorico(container) {
 // (recortado pela area do <main>, pra nunca cobrir o menu lateral).
 let logisticsEl = null;
 let logisticsCleanup = null;
+let mlState = { url: '', loading: false, loggedIn: false, canGoBack: false, started: false };
 
 function mountLogistics(el) {
+  if (el && el === logisticsEl) return; // ja esta ali: evita piscar
   unmountLogistics();
   logisticsEl = el;
   let raf = 0;
@@ -977,19 +1314,46 @@ function unmountLogistics() {
   window.javitech.logistics.hide();
 }
 
-function renderLogistics() {
+// Barra de navegacao do ML (tela Logistics e tela de envio usam a mesma).
+function bindLogisticsBar(root) {
+  if (!root) return;
+  const nav = action => () => window.javitech.logistics.navigate(action);
+  root.querySelector('.lg-back').addEventListener('click', nav('back'));
+  root.querySelector('.lg-reload').addEventListener('click', nav('reload'));
+  root.querySelector('.lg-home').addEventListener('click', nav('home'));
+}
+
+function updateLogisticsBars() {
+  $$('.lg-url').forEach(el => { el.textContent = (mlState.loading ? 'Carregando... ' : '') + (mlState.url || ''); });
+  $$('.lg-back').forEach(b => { b.disabled = !mlState.canGoBack; });
+  $$('.lg-login').forEach(el => {
+    el.className = 'chip lg-login ' + (mlState.loggedIn ? 'on' : (mlState.loading || !mlState.started ? 'pending' : 'off'));
+    el.innerHTML = `<i class="dot ${mlState.loggedIn ? 'on' : (mlState.loading || !mlState.started ? 'pending' : 'off')}"></i>` +
+      (mlState.loggedIn ? 'Logado' : (mlState.loading || !mlState.started ? 'Carregando...' : 'Faça login'));
+  });
+}
+
+function updateMlDot() {
+  const dot = $('#ml-dot');
+  if (!dot) return;
+  const cls = mlState.loggedIn ? 'on' : (mlState.loading || !mlState.started ? 'pending' : 'off');
+  dot.className = 'dot ' + cls;
+  dot.title = 'Mercado Livre: ' + (mlState.loggedIn ? 'logado' : (cls === 'pending' ? 'carregando' : 'precisa fazer login'));
+}
+
+async function renderLogistics() {
   view.appendChild(tpl('tpl-logistics'));
-  $('#btn-lg-back').addEventListener('click', () => window.javitech.logistics.navigate('back'));
-  $('#btn-lg-reload').addEventListener('click', () => window.javitech.logistics.navigate('reload'));
-  $('#btn-lg-home').addEventListener('click', () => window.javitech.logistics.navigate('home'));
+  bindLogisticsBar($('.logistics-page'));
   mountLogistics($('#logistics-frame'));
+  mlState = await window.javitech.logistics.state();
+  updateLogisticsBars();
 }
 
 window.javitech.on('logistics:nav', nav => {
-  const url = $('#lg-url');
-  if (url) url.textContent = (nav.loading ? 'Carregando... ' : '') + (nav.url || '');
-  const back = $('#btn-lg-back');
-  if (back) back.disabled = !nav.canGoBack;
+  mlState = nav;
+  updateLogisticsBars();
+  updateMlDot();
+  updateRunStatus();
 });
 
 // ============== WHATSAPP (modo de envio + conexão direta) ==============
@@ -1017,12 +1381,12 @@ let waState = { mode: 'web', status: 'disconnected' };
 function updateWaDot() {
   const dot = $('#wa-dot');
   if (!dot) return;
-  dot.className = 'wa-dot';
-  if (waState.mode !== 'baileys') return;
-  if (waState.status === 'open') dot.classList.add('open');
+  dot.className = 'dot';
+  if (waState.mode !== 'baileys') { dot.title = 'Modo navegador (WhatsApp Web)'; return; }
+  if (waState.status === 'open') dot.classList.add('on');
   else if (['connecting', 'qr', 'reconnecting'].includes(waState.status)) dot.classList.add('pending');
   else dot.classList.add('off');
-  dot.title = 'Conexão direta: ' + (WA_STATUS_LABEL[waState.status] || waState.status);
+  dot.title = 'WhatsApp: ' + (WA_STATUS_LABEL[waState.status] || waState.status);
 }
 
 function updateWaPage() {
@@ -1278,6 +1642,7 @@ window.javitech.on('wa:status', async s => {
   waState = { ...waState, ...s };
   updateWaDot();
   updateWaPage();
+  updateRunStatus();
   // Chegaram contatos novos (sync automatico): atualiza a lista na tela.
   if ($('#wa-contacts') && s.contactsCount !== undefined && s.contactsCount !== before) {
     waContacts = await window.javitech.whatsapp.contacts();
@@ -1289,8 +1654,13 @@ window.javitech.on('wa:status', async s => {
 (async function boot() {
   const info = await window.javitech.app.info();
   $('#version-tag').textContent = `v${info.version}`;
-  waState = await window.javitech.whatsapp.state();
+  bindPrioridadeEvents();
+  [waState, mlState] = await Promise.all([
+    window.javitech.whatsapp.state(),
+    window.javitech.logistics.state()
+  ]);
   updateWaDot();
+  updateMlDot();
   await renderSidebar();
   render();
 })();

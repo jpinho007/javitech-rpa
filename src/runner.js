@@ -208,6 +208,7 @@ class PriorityRunner extends EventEmitter {
         contactSource,
         message,
         sendDirect,
+        stops: countStops(r.data),
         missingPhone: !contact,
         missingReason
       });
@@ -242,7 +243,10 @@ class PriorityRunner extends EventEmitter {
     return this.runSend();
   }
 
-  async runSend() {
+  // options.ids: envia so as rotas marcadas na tela "Conferir".
+  async runSend(options) {
+    const ids = options && Array.isArray(options.ids) ? new Set(options.ids.map(String)) : null;
+    if (ids) this.toSend = this.toSend.filter(r => ids.has(String(r.id)));
     this.aborted = false;
     this.setState('sending');
     const failed = [];

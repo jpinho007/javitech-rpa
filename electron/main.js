@@ -87,8 +87,9 @@ function createWindow() {
   const { width: areaW, height: areaH } = display.workAreaSize;
 
   // Tamanho ideal: 1100x760, mas nunca maior que a tela menos 60px de margem.
-  const winW = Math.min(1100, areaW - 60);
-  const winH = Math.min(760, areaH - 60);
+  // Maior que antes: a tela de envio mostra o Mercado Livre e o painel lado a lado.
+  const winW = Math.min(1360, areaW - 40);
+  const winH = Math.min(840, areaH - 40);
 
   mainWindow = new BrowserWindow({
     width: winW,
@@ -110,6 +111,8 @@ function createWindow() {
   });
 
   mainWindow.center();
+  // Notebook / tela pequena: abre maximizado pra caber ML + painel.
+  if (areaW <= 1440) mainWindow.maximize();
   mainWindow.removeMenu();
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 
@@ -132,6 +135,9 @@ app.whenReady().then(async () => {
   // garante que o overlay/listener ja esta pronto pra receber eventos.
   mainWindow.webContents.once('did-finish-load', () => {
     updaterCtl = setupAutoUpdater(mainWindow, log);
+    // Carrega o Mercado Livre em segundo plano (escondido): quando o usuario
+    // abrir a tela ja esta pronto, e o menu ja mostra se esta logado.
+    try { logistics.ensure(); } catch (e) { log.error('[logistics] falha ao carregar:', e); }
   });
 
   // Conexao direta ja configurada antes: reconecta em segundo plano pra
@@ -161,7 +167,7 @@ const RPAS = [
   {
     id: 'enviar-prioridades',
     title: 'Enviar Prioridades',
-    description: 'Le rotas do Mercado Livre e envia mensagem de prioridades pra cada motorista no WhatsApp Web.',
+    description: 'Lê as rotas do Mercado Livre e manda as prioridades de cada motorista no WhatsApp.',
     enabled: true
   },
   {
@@ -308,9 +314,9 @@ ipcMain.handle('rpa:preview', () => {
   return r.buildPreview();
 });
 
-ipcMain.handle('rpa:send', async () => {
+ipcMain.handle('rpa:send', async (_e, opts) => {
   const r = ensureRunner();
-  return await r.runSend();
+  return await r.runSend(opts || {});
 });
 
 ipcMain.handle('rpa:retry-failed', async () => {
@@ -322,6 +328,7 @@ ipcMain.handle('rpa:retry-failed', async () => {
 ipcMain.handle('logistics:show', (_e, bounds) => { logistics.show(bounds); return true; });
 ipcMain.handle('logistics:hide', () => { logistics.hide(); return true; });
 ipcMain.handle('logistics:navigate', (_e, action) => { logistics.navigate(action); return true; });
+ipcMain.handle('logistics:state', () => logistics.state());
 
 ipcMain.handle('rpa:abort', () => {
   if (runner) runner.abort();

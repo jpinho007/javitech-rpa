@@ -38,17 +38,32 @@
         </div>
       </div>
 
+      <nav class="side-nav">
+        <a class="nav-item" href="#/" data-route="/" title="Início">
+          <span class="ico" data-icon="home"></span><span class="lbl">Início</span>
+        </a>
+      </nav>
+
       <div class="sidebar-section">
         <div class="sidebar-label">Aplicações</div>
         <nav id="apps-nav" class="apps-nav"></nav>
       </div>
 
+      <div class="sidebar-section">
+        <div class="sidebar-label">Ferramentas</div>
+        <nav class="side-nav">
+          <a class="nav-item" href="#/logistics" data-route="/logistics" title="Logistics (Mercado Livre)">
+            <span class="ico" data-icon="box"></span><span class="lbl">Logistics</span>
+            <span id="ml-dot" class="dot"></span>
+          </a>
+          <a class="nav-item" href="#/whatsapp" data-route="/whatsapp" title="WhatsApp">
+            <span class="ico" data-icon="phone"></span><span class="lbl">WhatsApp</span>
+            <span id="wa-dot" class="dot"></span>
+          </a>
+        </nav>
+      </div>
+
       <div class="sidebar-footer">
-        <a class="nav-item" href="#/" data-route="/">Início</a>
-        <a class="nav-item" href="#/logistics" data-route="/logistics">Logistics</a>
-        <a class="nav-item" href="#/whatsapp" data-route="/whatsapp">
-          WhatsApp <span id="wa-dot" class="wa-dot" title="Conexão direta"></span>
-        </a>
         <div id="version-tag" class="version">v—</div>
       </div>
     </aside>
@@ -71,10 +86,11 @@
     <section class="logistics-page">
       <div class="logistics-bar">
         <strong>Logistics</strong>
-        <button id="btn-lg-back" class="ghost" title="Voltar">←</button>
-        <button id="btn-lg-reload" class="ghost" title="Recarregar">⟳</button>
-        <button id="btn-lg-home" class="ghost" title="Ir para o monitoramento">Monitoramento</button>
-        <span id="lg-url" class="lg-url muted small"></span>
+        <button class="ghost lg-back" title="Voltar">←</button>
+        <button class="ghost lg-reload" title="Recarregar">⟳</button>
+        <button class="ghost lg-home" title="Ir para o monitoramento">Monitoramento</button>
+        <span class="lg-url muted small"></span>
+        <span class="chip lg-login"></span>
       </div>
       <div id="logistics-frame" class="logistics-frame"></div>
     </section>
@@ -172,113 +188,164 @@
 
   <!-- ========== RPA wrapper ========== -->
   <template id="tpl-rpa-page">
-    <section class="view">
-      <header class="view-header">
-        <h1 id="rpa-title">RPA</h1>
-        <p id="rpa-desc" class="muted"></p>
-        <nav class="subtabs">
-          <a class="subtab" data-subtab="executar" href="#">Executar</a>
-          <a class="subtab" data-subtab="configuracoes" href="#">Configurações</a>
-          <a class="subtab" data-subtab="historico" href="#">Histórico</a>
-        </nav>
+    <section class="view rpa-page">
+      <header class="rpa-header">
+        <div class="rpa-title-row">
+          <h1 id="rpa-title">RPA</h1>
+          <nav class="subtabs">
+            <a class="subtab" data-subtab="executar" href="#">Executar</a>
+            <a class="subtab" data-subtab="configuracoes" href="#">Configurações</a>
+            <a class="subtab" data-subtab="historico" href="#">Histórico</a>
+          </nav>
+        </div>
+        <p id="rpa-desc" class="muted small rpa-desc"></p>
       </header>
       <div id="rpa-content"></div>
     </section>
   </template>
 
-  <!-- ========== Enviar Prioridades: passos ========== -->
+  <!-- ========== Enviar Prioridades: Mercado Livre ao lado + painel de passos ========== -->
   <template id="tpl-prioridades-executar">
-    <div id="prioridade-step"></div>
+    <div id="run" class="run">
+      <div class="run-top">
+        <ol id="stepper" class="stepper">
+          <li><b>1</b><span>Entrar</span></li>
+          <li><b>2</b><span>Escolher</span></li>
+          <li><b>3</b><span>Ler rotas</span></li>
+          <li><b>4</b><span>Conferir</span></li>
+          <li><b>5</b><span>Enviar</span></li>
+        </ol>
+        <div class="run-status">
+          <span id="st-ml" class="chip"></span>
+          <span id="st-wa" class="chip"></span>
+        </div>
+      </div>
+      <div class="run-body">
+        <div id="run-ml" class="run-ml">
+          <div class="logistics-bar">
+            <button class="ghost lg-back" title="Voltar">←</button>
+            <button class="ghost lg-reload" title="Recarregar">⟳</button>
+            <button class="ghost lg-home" title="Ir para o monitoramento">Monitoramento</button>
+            <span class="lg-url muted small"></span>
+          </div>
+          <div id="run-ml-frame" class="logistics-frame"></div>
+        </div>
+        <div class="run-panel">
+          <div id="prioridade-step" class="run-panel-inner"></div>
+        </div>
+      </div>
+    </div>
   </template>
 
   <template id="tpl-step-login">
-    <div class="card">
-      <h2>1) Faça login</h2>
-      <p id="login-intro">Vou abrir o Mercado Livre e o WhatsApp:</p>
-      <ul class="check-list">
-        <li id="login-ml-item">Mercado Livre — <span class="muted">faça login se for a primeira vez.</span></li>
-        <li id="login-wa-item">WhatsApp Web — <span class="muted">escaneie o QR Code se for a primeira vez.</span></li>
+    <div class="pane">
+      <h2>Entrar</h2>
+      <p class="muted small">O app confere sozinho e segue para o próximo passo quando o Mercado Livre estiver logado.</p>
+      <ul class="checks">
+        <li id="chk-ml"><span class="ck"></span><div><strong>Mercado Livre</strong><small id="chk-ml-text"></small></div></li>
+        <li id="chk-wa"><span class="ck"></span><div><strong>WhatsApp</strong><small id="chk-wa-text"></small></div></li>
       </ul>
-      <p class="muted small">Após o primeiro login, a sessão fica salva e nas próximas vezes só clicar.</p>
+      <div id="login-qr" class="qr-box qr-sm hidden"><img alt="QR Code do WhatsApp" /></div>
       <div class="actions">
-        <button id="btn-open-browser" class="primary">Abrir e fazer login</button>
-        <button id="btn-login-done" class="primary hidden">Já fiz login, prosseguir</button>
+        <button id="btn-wa-connect-inline" class="ghost hidden">Conectar WhatsApp</button>
+        <button id="btn-login-done" class="primary">Continuar</button>
       </div>
-      <div id="login-logistics" class="logistics-inline hidden"></div>
-      <div id="login-log" class="log"></div>
+      <div id="login-log" class="log small-log"></div>
     </div>
   </template>
 
   <template id="tpl-step-modo">
-    <div class="card">
-      <h2>2) O que enviar?</h2>
-      <p id="modo-summary" class="muted"></p>
+    <div class="pane">
+      <h2>O que enviar?</h2>
+      <p id="modo-summary" class="muted small"></p>
       <div class="modo-options">
-        <button class="modo-btn" data-modo="todas">
-          <strong>Todas</strong>
-          <span>Envia para todas as rotas (mesmo as já enviadas hoje)</span>
-        </button>
         <button class="modo-btn" data-modo="novas">
-          <strong>Não enviadas</strong>
-          <span>Pula as que já saíram hoje. Reseta automático no virar do dia.</span>
+          <strong>Só as não enviadas <span id="cnt-novas" class="count"></span></strong>
+          <span>Pula as rotas que já receberam mensagem hoje.</span>
         </button>
-        <button class="modo-btn danger" data-modo="cancelar">
-          <strong>Cancelar</strong>
-          <span>Fecha o navegador e volta pra tela inicial.</span>
+        <button class="modo-btn" data-modo="todas">
+          <strong>Todas <span id="cnt-todas" class="count"></span></strong>
+          <span>Manda para todas, mesmo as que já receberam hoje.</span>
         </button>
       </div>
+      <div class="actions">
+        <button id="btn-refresh-routes" class="ghost">↻ Procurar rotas de novo</button>
+      </div>
+      <div id="modo-log" class="log small-log hidden"></div>
     </div>
   </template>
 
   <template id="tpl-step-extract">
-    <div class="card">
-      <h2>3) Extraindo rotas...</h2>
+    <div class="pane">
+      <h2>Lendo rotas...</h2>
+      <p id="extract-current" class="muted small">Abrindo cada rota no Mercado Livre ao lado.</p>
       <div class="progress-row">
         <div class="progress-bar"><div id="extract-bar" class="progress-fill"></div></div>
         <span id="extract-counter">0 / 0</span>
       </div>
-      <div id="extract-log" class="log"></div>
+      <div id="extract-log" class="log small-log"></div>
+      <div class="actions">
+        <button id="btn-extract-stop" class="ghost danger">Parar e conferir o que já leu</button>
+      </div>
     </div>
   </template>
 
   <template id="tpl-step-preview">
-    <div class="card">
-      <h2>4) Confirmar envio</h2>
-      <p id="preview-summary" class="muted"></p>
-      <div id="preview-list" class="preview-list"></div>
-      <div class="actions">
+    <div class="pane wide">
+      <div class="pane-head">
+        <div>
+          <h2>Conferir</h2>
+          <p id="preview-summary" class="muted small"></p>
+        </div>
+      </div>
+      <div id="preview-banner" class="banner hidden"></div>
+      <table class="routes-table">
+        <thead>
+          <tr>
+            <th class="c-check"><input type="checkbox" id="chk-all" title="Marcar/desmarcar todas" /></th>
+            <th>Motorista</th>
+            <th>Destino</th>
+            <th class="c-num">Paradas</th>
+            <th>Situação</th>
+            <th class="c-act"></th>
+          </tr>
+        </thead>
+        <tbody id="preview-rows"></tbody>
+      </table>
+      <div class="pane-foot">
         <button id="btn-back-modo" class="ghost">Voltar</button>
-        <button id="btn-send" class="primary">Enviar mensagens</button>
+        <span class="grow"></span>
+        <button id="btn-send" class="primary">Enviar</button>
       </div>
     </div>
   </template>
 
   <template id="tpl-step-progress">
-    <div class="card">
-      <h2>5) Enviando...</h2>
+    <div class="pane wide">
+      <div class="pane-head">
+        <div>
+          <h2 id="send-title">Enviando...</h2>
+          <p id="send-sub" class="muted small">Pode deixar rodando. Cada mensagem tem um intervalo para não parecer spam.</p>
+        </div>
+        <div class="stats">
+          <span class="stat success" id="stat-ok">✓ 0</span>
+          <span class="stat fail" id="stat-fail">✗ 0</span>
+        </div>
+      </div>
       <div class="progress-row">
         <div class="progress-bar"><div id="send-bar" class="progress-fill"></div></div>
         <span id="send-counter">0 / 0</span>
       </div>
-      <div class="stats">
-        <span class="stat success" id="stat-ok">✓ 0</span>
-        <span class="stat fail" id="stat-fail">✗ 0</span>
-      </div>
-      <div id="send-log" class="log"></div>
-      <div class="actions">
-        <button id="btn-abort" class="ghost danger">Abortar</button>
-      </div>
-    </div>
-  </template>
-
-  <template id="tpl-step-done">
-    <div class="card">
-      <h2>Concluído!</h2>
-      <div id="done-summary" class="big-summary"></div>
-      <div class="actions">
+      <table class="routes-table">
+        <thead><tr><th>Motorista</th><th>Destino</th><th>Situação</th></tr></thead>
+        <tbody id="send-rows"></tbody>
+      </table>
+      <div class="pane-foot">
+        <button id="btn-abort" class="ghost danger">Parar envio</button>
+        <span class="grow"></span>
+        <button id="btn-go-history" class="ghost hidden">Ver histórico</button>
+        <button id="btn-new-run" class="ghost hidden">Começar de novo</button>
         <button id="btn-retry-failed" class="primary hidden">Reenviar falhas</button>
-        <button id="btn-new-run" class="primary">Voltar para a tela inicial</button>
-        <button id="btn-go-history" class="ghost">Ver histórico</button>
       </div>
     </div>
   </template>

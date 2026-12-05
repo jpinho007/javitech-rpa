@@ -100,6 +100,25 @@ test('retryFailed reenvia so as falhas e busca o telefone de novo', async () => 
   assert.match(sent[1].missingReason, /sem telefone/);
 });
 
+test('preview traz o numero de paradas de cada rota', () => {
+  const list = preview({ mode: 'baileys', sendDirectToDriver: false, contactName: 'X' });
+  assert.deepEqual(list.map(x => x.stops), [1, 1]);
+});
+
+test('runSend com ids envia so as rotas marcadas', async () => {
+  config.__save({ delayBetweenMessagesMs: 0, whatsapp: { mode: 'baileys' } });
+  config.__reload();
+  const r = new PriorityRunner();
+  // Sem telefone: falha na hora, sem tentar conectar no WhatsApp.
+  r.toSend = ['1', '2', '3'].map(id => ({ id, driver: 'M' + id, contact: null, message: 'x' }));
+  const seen = [];
+  r.on('send-progress', e => { if (e.status !== 'sending') seen.push(e.route.id); });
+  const res = await r.runSend({ ids: ['1', '3'] });
+  assert.equal(res.total, 2);
+  assert.deepEqual(seen, ['1', '3']);
+  assert.deepEqual(r.failed.map(x => x.id), ['1', '3']);
+});
+
 test('retryFailed sem falhas nao envia nada', async () => {
   const r = new PriorityRunner();
   assert.deepEqual(await r.retryFailed(), { ok: 0, fail: 0, total: 0, aborted: false });
