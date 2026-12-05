@@ -37,12 +37,42 @@ const config = require('../src/config');
 const history = require('../src/history');
 const sentToday = require('../src/sent-today');
 const { createPriorityRunner } = require('../src/runner');
+const { PresetChatRunner } = require('../src/chat-preset/runner');
+const browser = require('../src/browser');
+const baileys = require('../src/wa/baileys-client');
+const { getMode } = require('../src/wa/sender');
+const { parseDriverPhones, formatDriverPhones } = require('../src/wa/targets');
 const { setupAutoUpdater } = require('./updater');
+
+// Sessao da conexao direta (Baileys) fica em userData/.wa-auth
+baileys.setAuthDir(path.join(USER_DATA_DIR, '.wa-auth'));
+baileys.on('status', s => {
+  log.info('[whatsapp-direto]', s.status, s.lastError || '');
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('wa:status', s);
+});
 
 let mainWindow = null;
 let runner = null;
+let presetRunner = null;
 let updaterCtl = null;
 let updateBypassed = false;
+
+function ensurePresetRunner() {
+  if (!presetRunner) {
+    presetRunner = new PresetChatRunner();
+    const broadcast = (channel, payload) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(channel, payload);
+      }
+    };
+    presetRunner.on('state', s => broadcast('runner:preset:state', s));
+    presetRunner.on('log', e => broadcast('runner:preset:log', e));
+    presetRunner.on('browsers-opened', e => broadcast('runner:preset:browsers-opened', e));
+    presetRunner.on('send-progress', e => broadcast('runner:preset:send-progress', e));
+    presetRunner.on('send-done', e => broadcast('runner:preset:send-done', e));
+  }
+  return presetRunner;
+}
 
 function createWindow() {
   // Pega tamanho da tela disponivel (workArea exclui a barra de tarefas).
@@ -92,6 +122,12 @@ app.whenReady().then(async () => {
     updaterCtl = setupAutoUpdater(mainWindow, log);
   });
 
+  // Conexao direta ja configurada antes: reconecta em segundo plano pra
+  // estar pronta quando o usuario for enviar.
+  if (getMode() === 'baileys' && baileys.hasSession()) {
+    baileys.start().catch(e => log.error('[whatsapp-direto] falha ao conectar:', e));
+  }
+
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
@@ -99,6 +135,10 @@ app.whenReady().then(async () => {
 
 app.on('window-all-closed', async () => {
   if (runner) { try { await runner.close(); } catch (_) {} runner = null; }
+  if (presetRunner) { try { await presetRunner.close(); } catch (_) {} presetRunner = null; }
+  try { await browser.closeAll(); } catch (_) {}
+  // stop() mantem a sessao salva; so logout() desvincula o aparelho.
+  try { await baileys.stop(); } catch (_) {}
   if (process.platform !== 'darwin') app.quit();
 });
 
@@ -113,10 +153,10 @@ const RPAS = [
     enabled: true
   },
   {
-    id: 'em-breve-1',
-    title: 'Em breve',
-    description: 'Nova RPA disponivel em uma proxima versao.',
-    enabled: false
+    id: 'chat-preset',
+    title: 'Mensagens Prontas',
+    description: 'Envia mensagens rápidas customizadas para múltiplos grupos ou contatos.',
+    enabled: true
   }
 ];
 
@@ -140,10 +180,31 @@ ipcMain.handle('updater-bypassed', () => updateBypassed);
 
 // === Configuracoes ===
 ipcMain.handle('settings-get', () => config.__load());
-ipcMain.handle('settings-save', (_e, partial) => {
+ipcMain.handle('settings-save', async (_e, partial) => {
   const updated = config.__save(partial);
   config.__reload();
+  // Voltou pro modo navegador: nao precisa manter a conexao direta aberta.
+  if (getMode(updated) !== 'baileys' && baileys.status !== 'disconnected') {
+    await baileys.stop();
+  }
   return updated;
+});
+
+// === WhatsApp: conexao direta (Baileys) ===
+ipcMain.handle('wa:state', () => ({ mode: getMode(), ...baileys.getState() }));
+ipcMain.handle('wa:connect', () => baileys.start());
+ipcMain.handle('wa:disconnect', () => baileys.stop());
+ipcMain.handle('wa:logout', () => baileys.logout());
+ipcMain.handle('wa:groups', () => baileys.listGroups(true));
+ipcMain.handle('wa:driver-phones-get', () =>
+  formatDriverPhones(config.__load().whatsapp.driverPhones));
+ipcMain.handle('wa:driver-phones-save', (_e, text) => {
+  const { entries, errors } = parseDriverPhones(text);
+  if (errors.length === 0) {
+    config.__save({ whatsapp: { driverPhones: entries } });
+    config.__reload();
+  }
+  return { count: entries.length, errors };
 });
 
 // === Historico ===
@@ -171,7 +232,7 @@ function ensureRunner() {
     };
     runner.on('state', s => broadcast('runner:state', s));
     runner.on('log', e => broadcast('runner:log', e));
-    runner.on('browsers-opened', () => broadcast('runner:browsers-opened'));
+    runner.on('browsers-opened', e => broadcast('runner:browsers-opened', e));
     runner.on('routes-found', list => broadcast('runner:routes-found', list));
     runner.on('extract-progress', e => broadcast('runner:extract-progress', e));
     runner.on('extract-done', list => broadcast('runner:extract-done', list));
@@ -218,6 +279,32 @@ ipcMain.handle('rpa:close', async () => {
   if (runner) {
     try { await runner.close(); } catch (_) {}
     runner = null;
+  }
+  return true;
+});
+
+// === RPA: Chat de Preset ===
+ipcMain.handle('rpa:preset:open-browser', async () => {
+  const r = ensurePresetRunner();
+  const profileDir = path.join(USER_DATA_DIR, '.browser-profile');
+  await r.openBrowser(profileDir);
+  return true;
+});
+
+ipcMain.handle('rpa:preset:send', async (_e, { targets, name, message }) => {
+  const r = ensurePresetRunner();
+  return await r.runSend(targets, name, message);
+});
+
+ipcMain.handle('rpa:preset:abort', () => {
+  if (presetRunner) presetRunner.abort();
+  return true;
+});
+
+ipcMain.handle('rpa:preset:close', async () => {
+  if (presetRunner) {
+    try { await presetRunner.close(); } catch (_) {}
+    presetRunner = null;
   }
   return true;
 });

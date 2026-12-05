@@ -1,0 +1,62 @@
+// Testa o buildPreview da "Enviar Prioridades" nos tres jeitos de escolher
+// o destino. Usa um config.json temporario (nao mexe no do projeto).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'javitech-preview-'));
+process.env.JAVITECH_CONFIG_PATH = path.join(tmp, 'config.json');
+process.env.JAVITECH_USERDATA = tmp;
+
+const config = require('../src/config');
+const { PriorityRunner } = require('../src/runner');
+const { countStops } = require('../src/message');
+
+const emptyData = { sacas: [], places: [], coletaBuyers: [], comerciais: [], residenciais: [] };
+const results = [
+  { id: '1', driver: 'JOSÉ DA SILVA', skip: false, data: { ...emptyData, sacas: ['E-1'] } },
+  { id: '2', driver: 'Maria Souza', skip: false, data: { ...emptyData, places: ['E-2'] } },
+  { id: '3', driver: 'Sem Paradas', skip: false, data: emptyData },
+  { id: '4', driver: 'Com Erro', skip: true, data: null }
+];
+
+function preview(whatsapp) {
+  config.__save({ whatsapp });
+  config.__reload();
+  const r = new PriorityRunner();
+  r.results = results;
+  return r.buildPreview();
+}
+
+test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+test('countStops', () => {
+  assert.equal(countStops(null), 0);
+  assert.equal(countStops(emptyData), 0);
+  assert.equal(countStops({ sacas: [1], residenciais: [1, 2] }), 3);
+});
+
+test('contato fixo: todas pro mesmo destino, pula rotas vazias e com erro', () => {
+  const list = preview({ mode: 'baileys', sendDirectToDriver: false, contactName: '61999998888' });
+  assert.deepEqual(list.map(x => x.id), ['1', '2']);
+  assert.ok(list.every(x => x.contact === '61999998888' && !x.missingPhone));
+});
+
+test('direto pelo navegador: busca pelo nome completo titulizado', () => {
+  const list = preview({ mode: 'web', sendDirectToDriver: true });
+  assert.deepEqual(list.map(x => x.contact), ['José da Silva', 'Maria Souza']);
+});
+
+test('direto pela conexao direta: usa telefone cadastrado e marca quem falta', () => {
+  const list = preview({
+    mode: 'baileys',
+    sendDirectToDriver: true,
+    driverPhones: [{ name: 'Jose da Silva', phone: '5561999998888' }]
+  });
+  assert.equal(list[0].contact, '5561999998888');
+  assert.equal(list[0].missingPhone, false);
+  assert.equal(list[1].contact, null);
+  assert.equal(list[1].missingPhone, true);
+});

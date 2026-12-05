@@ -6,6 +6,13 @@ A primeira RPA disponível é **Enviar Prioridades**: lê as rotas do dia no pai
 
 A arquitetura é **Electron + Node + Playwright**. O motor das RPAs roda no processo principal (Node), a UI roda num processo separado (HTML/CSS/JS) e os dois conversam por IPC.
 
+### Modos de envio do WhatsApp (tela "WhatsApp" no menu)
+
+- **Conexão direta (Baileys)**: sem navegador. Escaneia o QR Code uma vez dentro do app; a sessão fica em `.wa-auth\`. Envia por **número** (contatos) ou **nome exato do grupo**. Na "Enviar Prioridades" com envio direto ao motorista, usa a lista **Telefones dos motoristas** (nome igual ao do Mercado Livre).
+- **Navegador (WhatsApp Web)**: modo original. O robô digita no WhatsApp Web e busca o contato pelo nome salvo no celular.
+
+O modo padrão continua sendo o navegador; a troca é feita pelo usuário na tela WhatsApp. O Mercado Livre continua sendo lido pelo navegador nos dois modos.
+
 ---
 
 ## Documentação
@@ -35,6 +42,13 @@ javitech-rpa/
 │   ├── scraper.js              <- extrai rotas do ML (Nordic state + fallback innerText)
 │   ├── message.js              <- monta a mensagem (negrito + nome+sobrenome)
 │   ├── whatsapp.js             <- automação do WhatsApp Web (Playwright)
+│   ├── wa/
+│   │   ├── baileys-client.js   <- conexão direta (QR, reconexão, envio por número/grupo)
+│   │   ├── sender.js           <- escolhe o modo (web | baileys) e faz o envio
+│   │   └── targets.js          <- telefones, destinos e "Telefones dos motoristas"
+│   ├── browser.js              <- navegador único compartilhado pelas RPAs (abas por chave)
+│   ├── send-batch.js           <- laço de envio comum (progresso, delay, abort)
+│   ├── chat-preset/            <- RPA "Mensagens Prontas"
 │   ├── sent-today.js           <- estado diário de envios (zera ao virar dia)
 │   ├── history.js              <- histórico de N dias (default 30)
 │   └── runner.js               <- orquestrador da RPA "Enviar Prioridades" com EventEmitter
@@ -58,7 +72,7 @@ javitech-rpa/
 
 ```bash
 npm install
-npm test            # roda os 4 arquivos de teste (message, scraper, sent-today, history)
+npm test            # node --test: roda todos os test/*.test.js
 npm run dev         # abre o app em modo desenvolvimento
 ```
 
@@ -91,7 +105,8 @@ Em produção (app instalado), todo o estado do app fica em:
 ```
 %APPDATA%\Javitech RPA\
 ├── config.json            <- configurações editadas via UI
-├── .browser-profile\      <- sessão salva ML + WhatsApp
+├── .browser-profile\      <- sessão salva ML + WhatsApp Web
+├── .wa-auth\              <- sessão da conexão direta do WhatsApp (Baileys)
 ├── .sent-today.json       <- IDs enviados hoje
 ├── .history.json          <- histórico (até 30 dias)
 └── javitech-rpa.log       <- log do dia

@@ -12,7 +12,7 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron .",
-    "test": "node test/message.test.js && node test/scraper.test.js && node test/sent-today.test.js && node test/history.test.js",
+    "test": "node --test",
     "icons": "node scripts/build-icons.js",
     "prepare-build": "node scripts/install-browsers.js",
     "pack": "npm run prepare-build && electron-builder --dir",
@@ -21,10 +21,13 @@
     "release": "node scripts/bump-version.js"
   },
   "dependencies": {
+    "baileys": "^7.0.2",
     "electron-log": "^5.1.5",
     "electron-store": "^8.2.0",
     "electron-updater": "^6.3.9",
-    "playwright": "^1.47.0"
+    "pino": "^9.14.0",
+    "playwright": "^1.47.0",
+    "qrcode": "^1.5.4"
   },
   "devDependencies": {
     "electron": "^32.2.0",

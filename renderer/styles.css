@@ -416,3 +416,38 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .boot-gate .progress-bar { margin-bottom: 12px; }
 .boot-gate .actions { justify-content: center; margin-top: 18px; }
 .boot-gate .hint { margin-top: 14px; font-size: 12px; }
+
+/* ===== WhatsApp: modo de envio + conexão direta ===== */
+.wa-dot {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  margin-left: 6px; vertical-align: middle; background: transparent;
+}
+.wa-dot.open { background: var(--success); }
+.wa-dot.pending { background: var(--warn); }
+.wa-dot.off { background: var(--error); }
+.mode-options { display: flex; flex-direction: column; gap: 8px; }
+.mode-option {
+  display: flex; gap: 10px; align-items: flex-start; cursor: pointer;
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg-elev);
+}
+.mode-option:has(input:checked) { border-color: var(--primary); }
+.mode-option input { margin-top: 3px; }
+.mode-option strong { display: block; margin-bottom: 2px; }
+.mode-option small { display: block; }
+.wa-conn { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+.wa-conn > div:first-child { flex: 1; min-width: 260px; }
+.qr-box { background: #fff; padding: 10px; border-radius: 8px; line-height: 0; }
+.qr-box img { width: 240px; height: 240px; }
+.error-text { color: var(--error); }
+.textarea {
+  width: 100%; resize: vertical; background: var(--bg-elev); color: var(--text);
+  border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px;
+  font-family: inherit; font-size: 14px;
+}
+.textarea.mono { font-family: 'Consolas', 'Menlo', monospace; font-size: 13px; }
+.group-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.group-list button { padding: 4px 10px; font-size: 13px; }
+.preview-card.warn { border-color: var(--warn); }
+.preview-card .meta .warn-text { color: var(--warn); }
+.success-text { color: var(--success); }

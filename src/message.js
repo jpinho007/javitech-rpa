@@ -57,6 +57,14 @@ function fullNameTitleCase(fullName) {
 
 function bold(text) { return `*${text}*`; }
 
+// Total de paradas prioritarias de uma rota extraida (0 = nada pra enviar).
+function countStops(data) {
+  if (!data) return 0;
+  return (data.sacas || []).length + (data.places || []).length +
+    (data.coletaBuyers || []).length + (data.comerciais || []).length +
+    (data.residenciais || []).length;
+}
+
 function buildMessage(driverFullName, data, date) {
   date = date || new Date();
   const greeting = getGreeting(date);
@@ -89,6 +97,7 @@ function buildMessage(driverFullName, data, date) {
 
 module.exports = {
   buildMessage,
+  countStops,
   getGreeting,
   firstName,
   firstAndLastName,

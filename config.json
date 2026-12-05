@@ -6,7 +6,8 @@
   "whatsapp": {
     "url": "https://web.whatsapp.com",
     "contactName": "MEU OI",
-    "sendDirectToDriver": false
+    "sendDirectToDriver": false,
+    "mode": "web"
   },
   "routeIds": [],
   "residentialPackageThreshold": 5,

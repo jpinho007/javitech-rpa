@@ -4,9 +4,12 @@ const path = require('path');
 // Config padrao do Javitech RPA. O arquivo .json fica na raiz do projeto
 // (durante desenvolvimento) ou na pasta de userData (em producao).
 //
-// Em producao (app empacotado) o arquivo de config eh resolvido por
-// electron/paths.js via process.env.JAVITECH_USERDATA. Em modo dev (sem
-// Electron) caimos em path.join(__dirname, '..', 'config.json').
+// Em producao (app empacotado) o electron/main.js define
+// process.env.JAVITECH_CONFIG_PATH apontando pra userData. Sem essa variavel
+// (dev/testes) caimos em path.join(__dirname, '..', 'config.json').
+//
+// Os valores padrao ficam SO aqui (inclusive as mensagens prontas de
+// exemplo); o config.json da raiz guarda apenas o que difere disso.
 
 function resolveConfigPath() {
   if (process.env.JAVITECH_CONFIG_PATH) return process.env.JAVITECH_CONFIG_PATH;
@@ -21,13 +24,34 @@ const defaults = {
   whatsapp: {
     url: 'https://web.whatsapp.com',
     contactName: 'MEU OI',
-    sendDirectToDriver: false
+    sendDirectToDriver: false,
+    // 'web' = automacao do WhatsApp Web no navegador
+    // 'baileys' = conexao direta (QR na tela "WhatsApp" do app)
+    mode: 'web',
+    // Usado na conexao direta: [{ name: 'Nome do Motorista', phone: '5561999998888' }]
+    driverPhones: []
   },
   routeIds: [],
   residentialPackageThreshold: 5,
   residentialAnnotationThreshold: 20,
   delayBetweenMessagesMs: 3000,
-  historyRetentionDays: 30
+  historyRetentionDays: 30,
+  presetChat: {
+    presets: [
+      {
+        id: 'tpl-1',
+        title: 'Aviso de Saída da Rota',
+        targets: 'Grupo de Logística; Supervisor',
+        text: 'Olá {nome}! A rota já saiu para entrega.'
+      },
+      {
+        id: 'tpl-2',
+        title: 'Cobrança de Devoluções',
+        targets: 'Financeiro; Supervisão Geral',
+        text: 'Atenção {nome}, favor confirmar as devoluções de hoje.'
+      }
+    ]
+  }
 };
 
 function load() {
@@ -44,7 +68,8 @@ function load() {
     ...defaults,
     ...user,
     ml: { ...defaults.ml, ...(user.ml || {}) },
-    whatsapp: { ...defaults.whatsapp, ...(user.whatsapp || {}) }
+    whatsapp: { ...defaults.whatsapp, ...(user.whatsapp || {}) },
+    presetChat: { ...defaults.presetChat, ...(user.presetChat || {}) }
   };
 }
 
@@ -55,7 +80,8 @@ function save(partial) {
     ...current,
     ...partial,
     ml: { ...current.ml, ...(partial.ml || {}) },
-    whatsapp: { ...current.whatsapp, ...(partial.whatsapp || {}) }
+    whatsapp: { ...current.whatsapp, ...(partial.whatsapp || {}) },
+    presetChat: { ...current.presetChat, ...(partial.presetChat || {}) }
   };
   fs.mkdirSync(path.dirname(configPath), { recursive: true });
   fs.writeFileSync(configPath, JSON.stringify(merged, null, 2), 'utf-8');
