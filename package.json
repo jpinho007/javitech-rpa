@@ -1,6 +1,6 @@
 {
   "name": "javitech-rpa",
-  "version": "1.0.12",
+  "version": "1.0.13",
   "description": "Javitech RPA - Plataforma desktop para automacoes operacionais (RPA: Enviar Prioridades + futuras)",
   "main": "electron/main.js",
   "author": {
