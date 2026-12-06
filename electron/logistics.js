@@ -9,7 +9,8 @@
 //   (url/goto/evaluate/waitForTimeout), entao o src/scraper.js funciona igual.
 
 const { WebContentsView, shell, app } = require('electron');
-const { isMlLoggedInUrl } = require('../src/ml-session');
+const { isMlLoggedInUrl, isMlLoginUrl, buildAutofillScript } = require('../src/ml-session');
+const credentials = require('./ml-credentials');
 
 const PARTITION = 'persist:logistics';
 // Dominios que podem abrir dentro da aba (login, painel, Mercado Pago).
@@ -38,6 +39,33 @@ class Logistics {
     this.homeUrl = null;
     this.onNav = () => {};
     this.lastNav = { url: '', title: '', canGoBack: false, loading: false, loggedIn: false, started: false };
+    // Preenchimento automatico do login: cada campo so uma vez por tentativa,
+    // pra nunca ficar repetindo senha errada (e bloquear a conta).
+    this.autofill = { user: false, pass: false };
+    this.autofillTimer = null;
+  }
+
+  // Credenciais mudaram ou o login recomecou: libera preencher de novo.
+  resetAutofill() { this.autofill = { user: false, pass: false }; }
+
+  // Enquanto a aba estiver na tela de login, tenta preencher a cada 1s.
+  // A Okta troca de etapa sem mudar de pagina (usuario -> 2 etapas -> senha);
+  // a verificacao em duas etapas fica sempre com a pessoa.
+  tickAutofill() {
+    if (!this.alive()) return;
+    const wc = this.view.webContents;
+    const url = wc.getURL();
+    if (isMlLoggedInUrl(url)) { this.resetAutofill(); return; }
+    if (!isMlLoginUrl(url) || wc.isLoading()) return;
+    if (this.autofill.user && this.autofill.pass) return;
+    const cred = credentials.load();
+    if (!cred) return;
+    const script = buildAutofillScript(cred.user, cred.pass, { user: !this.autofill.user, pass: !this.autofill.pass });
+    wc.executeJavaScript(script, true).then(done => {
+      if (!Array.isArray(done)) return;
+      if (done.includes('user')) this.autofill.user = true;
+      if (done.includes('pass')) this.autofill.pass = true;
+    }).catch(() => {});
   }
 
   // Ultimo estado conhecido da aba (pra tela que acabou de abrir).
@@ -89,6 +117,14 @@ class Logistics {
     };
     ['did-navigate', 'did-navigate-in-page', 'did-start-loading', 'did-stop-loading', 'page-title-updated']
       .forEach(ev => wc.on(ev, emitNav));
+
+    // Pagina de login carregada do zero: pode preencher o usuario de novo.
+    // A senha NAO: so volta a ser preenchida depois de entrar no painel
+    // (ou de salvar a senha de novo) - senha errada nunca e repetida.
+    wc.on('did-navigate', (_e, url) => { if (isMlLoginUrl(url)) this.autofill.user = false; });
+    clearInterval(this.autofillTimer);
+    this.autofillTimer = setInterval(() => this.tickAutofill(), 1000);
+    wc.once('destroyed', () => clearInterval(this.autofillTimer));
 
     this.view = view;
     wc.loadURL(this.homeUrl).catch(() => {});

@@ -44,6 +44,8 @@ const { getMode } = require('../src/wa/sender');
 const { normalizePhone, normalizeName } = require('../src/wa/targets');
 const { setupAutoUpdater } = require('./updater');
 const logistics = require('./logistics');
+const mlCredentials = require('./ml-credentials');
+mlCredentials.setDir(USER_DATA_DIR);
 
 // Sessao da conexao direta (Baileys) fica em userData/.wa-auth
 baileys.setAuthDir(path.join(USER_DATA_DIR, '.wa-auth'));
@@ -329,6 +331,14 @@ ipcMain.handle('logistics:show', (_e, bounds) => { logistics.show(bounds); retur
 ipcMain.handle('logistics:hide', () => { logistics.hide(); return true; });
 ipcMain.handle('logistics:navigate', (_e, action) => { logistics.navigate(action); return true; });
 ipcMain.handle('logistics:state', () => logistics.state());
+// Usuario/senha do login do Logistics. A senha nunca volta pra tela.
+ipcMain.handle('logistics:cred-info', () => mlCredentials.info());
+ipcMain.handle('logistics:cred-save', (_e, { user, pass } = {}) => {
+  const r = mlCredentials.save(user, pass);
+  logistics.resetAutofill();
+  return r;
+});
+ipcMain.handle('logistics:cred-clear', () => mlCredentials.clear());
 
 ipcMain.handle('rpa:abort', () => {
   if (runner) runner.abort();

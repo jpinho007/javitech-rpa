@@ -648,3 +648,10 @@ button.link:hover { text-decoration: underline; }
   display: flex; gap: 12px; align-items: center; padding: 10px 12px; margin: 8px 0;
   border-radius: 8px; background: rgba(234,179,8,0.1); border: 1px solid rgba(234,179,8,0.4);
 }
+
+/* Login do Logistics (Configurações) */
+.ml-cred { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border, rgba(255,255,255,0.08)); }
+.ml-cred-title { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; }
+.ml-cred > small { display: block; color: var(--text-muted); font-size: 11px; margin-bottom: 10px; }
+.ml-cred-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ml-cred .actions { margin-top: 0; }

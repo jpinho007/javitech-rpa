@@ -377,6 +377,26 @@
           <span>Abrir o Mercado Livre em um navegador separado</span>
           <small class="muted">Por padrão o ML abre aqui dentro do app (Logistics). Marque só se o login dentro do app der problema.</small>
         </label>
+
+        <div class="ml-cred">
+          <p class="ml-cred-title"><b>Login do Logistics</b> <span id="ml-cred-state" class="chip"></span></p>
+          <small class="muted">O app preenche o usuário e a senha sozinho na tela de login. A verificação em duas etapas continua com você. A senha fica criptografada neste computador.</small>
+          <div class="ml-cred-row">
+            <label class="field">
+              <span>Usuário</span>
+              <input type="text" name="mlUser" autocomplete="off" spellcheck="false" />
+            </label>
+            <label class="field">
+              <span>Senha</span>
+              <input type="password" name="mlPass" autocomplete="new-password" />
+            </label>
+          </div>
+          <div class="actions">
+            <button type="button" id="btn-ml-cred-save" class="primary">Salvar login</button>
+            <button type="button" id="btn-ml-cred-clear" class="ghost">Esquecer login</button>
+          </div>
+          <div id="ml-cred-status" class="status"></div>
+        </div>
       </fieldset>
 
       <fieldset>

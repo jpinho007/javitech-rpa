@@ -750,6 +750,52 @@ async function renderPrioridadesConfig(container) {
 
   $('#btn-open-userdata').addEventListener('click', () =>
     window.javitech.app.openUserData());
+
+  initMlCredentials(f);
+}
+
+// Usuario/senha do Logistics. A senha nunca volta do main: o campo fica vazio
+// e, se ja tem senha salva, deixar vazio mantem a que esta salva.
+async function initMlCredentials(f) {
+  const stateEl = $('#ml-cred-state');
+  const status = $('#ml-cred-status');
+  const say = (msg, ok) => {
+    status.textContent = msg;
+    status.className = 'status ' + (ok ? 'ok' : 'err');
+    if (ok) setTimeout(() => { if (status.textContent === msg) status.textContent = ''; }, 3000);
+  };
+  const paint = info => {
+    f.mlUser.value = info.user || '';
+    f.mlPass.value = '';
+    const saved = !!(info.user && info.hasPassword);
+    f.mlPass.placeholder = saved ? '•••••••• (salva — deixe vazio para manter)' : '';
+    stateEl.textContent = saved ? 'salvo' : 'não salvo';
+    stateEl.className = 'chip ' + (saved ? 'on' : 'off');
+    $('#btn-ml-cred-clear').disabled = !saved;
+    if (!info.available) {
+      say('A criptografia do Windows não está disponível; não dá para salvar a senha.', false);
+      $('#btn-ml-cred-save').disabled = true;
+    }
+  };
+  paint(await window.javitech.logistics.credInfo());
+
+  // Enter num desses campos salva o login (e nao o formulario inteiro).
+  [f.mlUser, f.mlPass].forEach(i => i.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter') { ev.preventDefault(); $('#btn-ml-cred-save').click(); }
+  }));
+
+  $('#btn-ml-cred-save').addEventListener('click', async () => {
+    try {
+      paint(await window.javitech.logistics.credSave(f.mlUser.value.trim(), f.mlPass.value));
+      say('✓ Login salvo.', true);
+    } catch (e) {
+      say(String(e && e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), false);
+    }
+  });
+  $('#btn-ml-cred-clear').addEventListener('click', async () => {
+    paint(await window.javitech.logistics.credClear());
+    say('Login apagado.', true);
+  });
 }
 
 // ============== ENVIAR PRIORIDADES - HISTÓRICO ==============

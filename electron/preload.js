@@ -46,7 +46,10 @@ contextBridge.exposeInMainWorld('javitech', {
     show: bounds => ipcRenderer.invoke('logistics:show', bounds),
     hide: () => ipcRenderer.invoke('logistics:hide'),
     navigate: action => ipcRenderer.invoke('logistics:navigate', action),
-    state: () => ipcRenderer.invoke('logistics:state')
+    state: () => ipcRenderer.invoke('logistics:state'),
+    credInfo: () => ipcRenderer.invoke('logistics:cred-info'),
+    credSave: (user, pass) => ipcRenderer.invoke('logistics:cred-save', { user, pass }),
+    credClear: () => ipcRenderer.invoke('logistics:cred-clear')
   },
   whatsapp: {
     state: () => ipcRenderer.invoke('wa:state'),
