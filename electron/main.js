@@ -132,13 +132,9 @@ const RPAS = [
     title: 'Insucessos iChat',
     description: 'Trata os insucessos (!) no iChat: envia ao comprador, tira o print da conversa e manda para o grupo.',
     enabled: true
-  },
-  {
-    id: 'chat-preset',
-    title: 'Mensagens Prontas',
-    description: 'Envia a mesma mensagem para vários contatos ou grupos do WhatsApp.',
-    enabled: true
   }
+  // 'chat-preset' (Mensagens Prontas) fica fora do menu por enquanto: o codigo
+  // continua no projeto; para voltar, e so recolocar a entrada aqui.
 ];
 
 ipcMain.handle('list-rpas', () => RPAS);

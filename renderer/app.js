@@ -5,8 +5,8 @@
 // URL hash routing:
 //   #/                              -> home (grade de RPAs)
 //   #/rpa/<id>                      -> RPA, aba Executar (default)
-//   #/rpa/<id>/configuracoes        -> RPA, aba Config
 //   #/rpa/<id>/historico            -> RPA, aba Historico
+//   #/configuracoes[/<secao>]       -> Configuracoes (WhatsApp, cada RPA, Geral)
 
 const view = document.getElementById('view');
 
@@ -34,9 +34,12 @@ let presetDraft = null;          // formulario de Mensagens Prontas (sobrevive a
 function parseHash() {
   const raw = location.hash.slice(1) || '/';
   if (raw === '/') return { kind: 'home' };
-  if (raw === '/whatsapp') return { kind: 'whatsapp' };
-  if (raw === '/logistics') return { kind: 'logistics' };
+  if (raw === '/whatsapp') return { kind: 'settings', sec: 'whatsapp' };
+  const s = raw.match(/^\/configuracoes(?:\/([^/]+))?$/);
+  if (s) return { kind: 'settings', sec: s[1] || 'whatsapp' };
   const m = raw.match(/^\/rpa\/([^/]+)(?:\/([^/]+))?$/);
+  // Links antigos para a aba Configuracoes de uma RPA vao para o menu unico.
+  if (m && m[2] === 'configuracoes') return { kind: 'settings', sec: m[1] };
   if (m) return { kind: 'rpa', rpaId: m[1], subtab: m[2] || 'executar' };
   return { kind: 'home' };
 }
@@ -52,14 +55,13 @@ function render() {
   unmountIchat();
   view.innerHTML = '';
   // Telas com o Mercado Livre: ocupam tudo e o menu vira so icones.
-  const full = route.kind === 'logistics' ||
+  const full =
     (route.kind === 'rpa' && route.rpaId === 'enviar-prioridades' && route.subtab === 'executar') ||
     (route.kind === 'rpa' && route.rpaId === 'insucessos-ichat' && route.subtab === 'executar');
   view.classList.toggle('full', full);
   $('.app').classList.toggle('compact', full);
   if (route.kind === 'home') renderHome();
-  else if (route.kind === 'logistics') renderLogistics();
-  else if (route.kind === 'whatsapp') renderWhatsapp();
+  else if (route.kind === 'settings') renderSettings(route.sec);
   else if (route.kind === 'rpa') renderRpaPage(route.rpaId, route.subtab);
   highlightSidebar(route);
 }
@@ -75,7 +77,8 @@ const ICONS = {
   box: '<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>',
   phone: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/>',
   bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>',
-  alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6"/><path d="M12 16.5v.5"/>'
+  alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6"/><path d="M12 16.5v.5"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'
 };
 const RPA_ICON = { 'enviar-prioridades': 'truck', 'chat-preset': 'chat', 'insucessos-ichat': 'alert' };
 
@@ -107,8 +110,7 @@ function highlightSidebar(route) {
   $$('.nav-item').forEach(a =>
     a.classList.toggle('active',
       (route.kind === 'home' && a.dataset.route === '/') ||
-      (route.kind === 'whatsapp' && a.dataset.route === '/whatsapp') ||
-      (route.kind === 'logistics' && a.dataset.route === '/logistics'))
+      (route.kind === 'settings' && a.dataset.route === '/configuracoes'))
   );
   $$('.apps-nav a').forEach(a =>
     a.classList.toggle('active', route.kind === 'rpa' && a.dataset.rpaId === route.rpaId)
@@ -149,6 +151,7 @@ async function renderRpaPage(rpaId, subtab) {
     (rpaId === 'insucessos-ichat' && (!subtab || subtab === 'executar')));
   $('#rpa-title').textContent = rpa.title;
   $('#rpa-desc').textContent = rpa.description;
+  $('#rpa-config-link').href = `#/configuracoes/${rpaId}`;
 
   // Sub-abas: aponta href correto e marca a ativa
   $$('.subtab').forEach(t => {
@@ -160,24 +163,72 @@ async function renderRpaPage(rpaId, subtab) {
 
   const content = $('#rpa-content');
   if (rpaId === 'enviar-prioridades') {
-    if (subtab === 'configuracoes') return renderPrioridadesConfig(content);
     if (subtab === 'historico')      return renderPrioridadesHistorico(content);
     return renderPrioridadesExecutar(content);
   }
   if (rpaId === 'insucessos-ichat') {
-    // Executar (iChat + robo) e Configuracoes; o relatorio fica no painel do robo.
-    const hist = $('.subtab[data-subtab="historico"]');
-    if (hist) hist.style.display = 'none';
-    if (subtab === 'historico') { go('/rpa/insucessos-ichat'); return; }
-    if (subtab === 'configuracoes') return renderIchatConfig(content);
+    // So a tela do iChat (o relatorio fica no painel do robo): sem sub-abas.
+    $('.rpa-title-row .subtabs').classList.add('hidden');
+    if (subtab !== 'executar') { go('/rpa/insucessos-ichat'); return; }
     return renderIchat(content);
   }
   if (rpaId === 'chat-preset') {
-    if (subtab === 'configuracoes') return renderPresetConfig(content);
     if (subtab === 'historico')      return renderPresetHistorico(content);
     return renderPresetExecutar(content);
   }
   content.innerHTML = '<div class="card muted">Esta RPA ainda não está implementada.</div>';
+}
+
+// ============== CONFIGURAÇÕES (menu único) ==============
+const SETTINGS_SECTIONS = {
+  whatsapp: { desc: 'Conexão usada por todas as aplicações, lista de motoristas e contatos.', render: c => renderWhatsapp(c) },
+  'enviar-prioridades': { desc: 'Para onde vão as mensagens, login do Logistics e regras das paradas.', render: c => renderPrioridadesConfig(c) },
+  'insucessos-ichat': { desc: 'Login do iChat e grupo que recebe o print.', render: c => renderIchatConfig(c) },
+  geral: { desc: 'Intervalo entre mensagens, histórico e pasta de dados.', render: c => renderGeralConfig(c) }
+};
+
+function renderSettings(sec) {
+  if (!SETTINGS_SECTIONS[sec]) { go('/configuracoes/whatsapp'); return; }
+  view.appendChild(tpl('tpl-settings'));
+  $$('#settings-tabs .subtab').forEach(t => t.classList.toggle('active', t.dataset.sec === sec));
+  $('#settings-desc').textContent = SETTINGS_SECTIONS[sec].desc;
+  return SETTINGS_SECTIONS[sec].render($('#settings-content'));
+}
+
+// Campo vazio/invalido volta ao padrao; 0 e um valor valido (ex.: sem intervalo).
+function numField(input, def, min, max) {
+  const n = parseInt(input.value, 10);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def;
+}
+
+async function renderGeralConfig(container) {
+  container.appendChild(tpl('tpl-geral-config'));
+  const cfg = await window.javitech.settings.get();
+  const f = $('#geral-form');
+  if (!f) return; // usuario ja saiu da tela
+  f.delayBetweenMessagesMs.value = cfg.delayBetweenMessagesMs;
+  f.historyRetentionDays.value = cfg.historyRetentionDays;
+  f.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const btn = f.querySelector('button[type=submit]');
+    btn.disabled = true;
+    try {
+      const saved = await window.javitech.settings.save({
+        delayBetweenMessagesMs: numField(f.delayBetweenMessagesMs, 3000, 0, 60000),
+        historyRetentionDays: numField(f.historyRetentionDays, 30, 1, 90)
+      });
+      if (saved) {
+        f.delayBetweenMessagesMs.value = saved.delayBetweenMessagesMs;
+        f.historyRetentionDays.value = saved.historyRetentionDays;
+      }
+      setStatus($('#geral-status'), '✓ Configurações salvas.', 'ok');
+    } catch (e) {
+      setStatus($('#geral-status'), '❌ ' + cleanIpcError(e), 'err');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  $('#btn-open-userdata').addEventListener('click', () => window.javitech.app.openUserData());
 }
 
 // ============== ENVIAR PRIORIDADES - EXECUTAR ==============
@@ -503,7 +554,7 @@ function renderPreviewRows() {
         registerFromPreview(m, form.querySelector('input'), form.querySelector('button'), sit.querySelector('.reg-err'));
       });
     } else {
-      sit.innerHTML = `<span class="warn-text small">${escapeHtml(m.missingReason || 'Sem destino. Configure o contato em Configurações.')}</span>`;
+      sit.innerHTML = `<span class="warn-text small">${escapeHtml(m.missingReason || 'Sem destino. Configure em Configurações → Enviar Prioridades.')}</span>`;
     }
 
     tr.querySelector('input[type=checkbox]').addEventListener('change', ev => {
@@ -735,14 +786,7 @@ async function renderPrioridadesConfig(container) {
   f.sendDirectToDriver.checked = !!cfg.whatsapp.sendDirectToDriver;
   f.residentialPackageThreshold.value = cfg.residentialPackageThreshold;
   f.residentialAnnotationThreshold.value = cfg.residentialAnnotationThreshold;
-  f.delayBetweenMessagesMs.value = cfg.delayBetweenMessagesMs;
-  f.historyRetentionDays.value = cfg.historyRetentionDays;
-
-  // Campo vazio/invalido volta ao padrao; 0 e um valor valido (ex.: sem intervalo).
-  const num = (input, def, min, max) => {
-    const n = parseInt(input.value, 10);
-    return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def;
-  };
+  const num = numField;
 
   f.addEventListener('submit', async (ev) => {
     ev.preventDefault();
@@ -754,9 +798,7 @@ async function renderPrioridadesConfig(container) {
         sendDirectToDriver: f.sendDirectToDriver.checked
       },
       residentialPackageThreshold: num(f.residentialPackageThreshold, 5, 1, 50),
-      residentialAnnotationThreshold: num(f.residentialAnnotationThreshold, 20, 1, 200),
-      delayBetweenMessagesMs: num(f.delayBetweenMessagesMs, 3000, 0, 60000),
-      historyRetentionDays: num(f.historyRetentionDays, 30, 1, 90)
+      residentialAnnotationThreshold: num(f.residentialAnnotationThreshold, 20, 1, 200)
     };
     btn.disabled = true;
     try {
@@ -764,8 +806,6 @@ async function renderPrioridadesConfig(container) {
       if (saved) {
         f.residentialPackageThreshold.value = saved.residentialPackageThreshold;
         f.residentialAnnotationThreshold.value = saved.residentialAnnotationThreshold;
-        f.delayBetweenMessagesMs.value = saved.delayBetweenMessagesMs;
-        f.historyRetentionDays.value = saved.historyRetentionDays;
       }
       setStatus(status, '✓ Configurações salvas.', 'ok');
     } catch (e) {
@@ -774,9 +814,6 @@ async function renderPrioridadesConfig(container) {
       btn.disabled = false;
     }
   });
-
-  $('#btn-open-userdata').addEventListener('click', () =>
-    window.javitech.app.openUserData());
 
   initMlCredentials(f);
 }
@@ -1424,7 +1461,7 @@ function unmountLogistics() {
   window.javitech.logistics.hide();
 }
 
-// Barra de navegacao do ML (tela Logistics e tela de envio usam a mesma).
+// Barra de navegacao do ML (na tela de envio).
 function bindLogisticsBar(root) {
   if (!root) return;
   const nav = action => () => window.javitech.logistics.navigate(action);
@@ -1443,26 +1480,9 @@ function updateLogisticsBars() {
   });
 }
 
-function updateMlDot() {
-  const dot = $('#ml-dot');
-  if (!dot) return;
-  const cls = mlState.loggedIn ? 'on' : (mlState.loading || !mlState.started ? 'pending' : 'off');
-  dot.className = 'dot ' + cls;
-  dot.title = 'Mercado Livre: ' + (mlState.loggedIn ? 'logado' : (cls === 'pending' ? 'carregando' : 'precisa fazer login'));
-}
-
-async function renderLogistics() {
-  view.appendChild(tpl('tpl-logistics'));
-  bindLogisticsBar($('.logistics-page'));
-  mountLogistics($('#logistics-frame'));
-  mlState = await window.javitech.logistics.state();
-  updateLogisticsBars();
-}
-
 window.javitech.on('logistics:nav', nav => {
   mlState = nav;
   updateLogisticsBars();
-  updateMlDot();
   updateRunStatus();
 });
 
@@ -1535,8 +1555,9 @@ async function renderIchat(container) {
 // Configuracoes: login do iChat (senha criptografada) + grupo do envio.
 async function renderIchatConfig(container) {
   container.appendChild(tpl('tpl-ichat-config'));
-  const f = $('#ichat-form');
   const cfg = await window.javitech.settings.get();
+  const f = $('#ichat-form');
+  if (!f) return; // usuario ja saiu da tela
   f.grupo.value = (cfg.ichat && cfg.ichat.grupo) || '';
 
   const say = (el, msg, ok) => {
@@ -1560,17 +1581,30 @@ async function renderIchatConfig(container) {
       $('#btn-ic-cred-save').disabled = true;
     }
   };
-  paint(await window.javitech.ichat.credInfo());
+  const info = await window.javitech.ichat.credInfo();
+  if (!document.body.contains(f)) return;
+  paint(info);
 
-  $('#btn-ic-cred-save').addEventListener('click', async () => {
+  const btnSave = $('#btn-ic-cred-save');
+  btnSave.addEventListener('click', async () => {
+    btnSave.disabled = true;
     try {
       paint(await window.javitech.ichat.credSave(f.icUser.value.trim(), f.icPass.value));
       say($('#ic-cred-status'), '✓ Login salvo. O app entra sozinho na próxima vez que o iChat pedir login.', true);
     } catch (e) { say($('#ic-cred-status'), errMsg(e), false); }
+    finally { btnSave.disabled = false; }
   });
   $('#btn-ic-cred-clear').addEventListener('click', async () => {
-    paint(await window.javitech.ichat.credClear());
-    say($('#ic-cred-status'), 'Login apagado.', true);
+    const ok = await window.javitech.dialog.confirm({
+      title: 'Esquecer login',
+      message: 'Apagar o e-mail e a senha do iChat salvos neste computador?',
+      buttons: ['Cancelar', 'Apagar']
+    });
+    if (ok !== 1) return;
+    try {
+      paint(await window.javitech.ichat.credClear());
+      say($('#ic-cred-status'), 'Login apagado.', true);
+    } catch (e) { say($('#ic-cred-status'), errMsg(e), false); }
   });
   [f.icUser, f.icPass].forEach(i => i.addEventListener('keydown', ev => {
     if (ev.key === 'Enter') { ev.preventDefault(); $('#btn-ic-cred-save').click(); }
@@ -1591,7 +1625,7 @@ window.javitech.on('ichat:nav', nav => {
   updateIchatBar();
 });
 
-// ============== WHATSAPP (modo de envio + conexão direta) ==============
+// ============== WHATSAPP (aba de Configurações) ==============
 const WA_STATUS_LABEL = {
   disconnected: 'Desconectado',
   connecting: 'Conectando...',
@@ -1637,8 +1671,8 @@ function updateWaPage() {
   $('#btn-wa-logout').classList.toggle('hidden', !s.hasSession && s.status !== 'open');
 }
 
-async function renderWhatsapp() {
-  view.appendChild(tpl('tpl-whatsapp'));
+async function renderWhatsapp(container) {
+  container.appendChild(tpl('tpl-whatsapp'));
   const st = await window.javitech.whatsapp.state();
   if (!$('#wa-status-text')) return; // usuario ja saiu da tela
   waState = { ...waState, ...st };
@@ -1891,7 +1925,6 @@ window.javitech.on('wa:status', async s => {
     window.javitech.logistics.state()
   ]);
   updateWaDot();
-  updateMlDot();
   await renderSidebar();
   render();
 })();

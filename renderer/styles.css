@@ -495,6 +495,15 @@ main.full { padding: 0; overflow: hidden; }
 .rpa-title-row h1 { margin: 0 0 8px; font-size: 24px; font-weight: 700; }
 .rpa-title-row .subtabs { margin-top: 0; border-bottom: none; flex-direction: row; }
 .rpa-desc { margin: 8px 0 0; }
+.config-link {
+  margin-left: auto; align-self: center; padding: 6px 12px; margin-bottom: 6px;
+  color: var(--text-muted); text-decoration: none; font-size: 13px; font-weight: 600;
+  border: 1px solid var(--border); border-radius: 8px;
+}
+.config-link:hover { color: var(--text); border-color: var(--primary); }
+.view.fill .config-link { padding: 4px 10px; font-size: 12px; margin-bottom: 4px; }
+.app.compact .sidebar-footer .side-nav { padding-top: 8px; border-top: 1px solid var(--border); }
+.sidebar-footer .side-nav { margin-bottom: 4px; }
 
 /* Tela de envio: ocupa a janela toda, sem rolagem da pagina */
 .view.fill {

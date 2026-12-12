@@ -43,7 +43,7 @@ class PresetChatRunner extends EventEmitter {
     this.log(`Iniciando envio para ${list.length} contato(s)/grupo(s)...`);
 
     if (!baileys.isConnected()) {
-      throw new Error('O WhatsApp não está conectado. Abra a tela "WhatsApp" no menu e conecte.');
+      throw new Error('O WhatsApp não está conectado. Conecte em Configurações → WhatsApp.');
     }
     const send = createSender({ log: (m, l) => this.log(m, l) });
 

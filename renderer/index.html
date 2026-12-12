@@ -49,21 +49,13 @@
         <nav id="apps-nav" class="apps-nav"></nav>
       </div>
 
-      <div class="sidebar-section">
-        <div class="sidebar-label">Ferramentas</div>
+      <div class="sidebar-footer">
         <nav class="side-nav">
-          <a class="nav-item" href="#/logistics" data-route="/logistics" title="Logistics (Mercado Livre)">
-            <span class="ico" data-icon="box"></span><span class="lbl">Logistics</span>
-            <span id="ml-dot" class="dot"></span>
-          </a>
-          <a class="nav-item" href="#/whatsapp" data-route="/whatsapp" title="WhatsApp">
-            <span class="ico" data-icon="phone"></span><span class="lbl">WhatsApp</span>
+          <a class="nav-item" href="#/configuracoes" data-route="/configuracoes" title="Configurações">
+            <span class="ico" data-icon="gear"></span><span class="lbl">Configurações</span>
             <span id="wa-dot" class="dot"></span>
           </a>
         </nav>
-      </div>
-
-      <div class="sidebar-footer">
         <div id="version-tag" class="version">v—</div>
       </div>
     </aside>
@@ -78,21 +70,6 @@
         <p class="muted">Selecione uma aplicação à esquerda ou abaixo.</p>
       </header>
       <div id="rpa-grid" class="rpa-grid"></div>
-    </section>
-  </template>
-
-  <!-- ========== Logistics (Mercado Livre dentro do app) ========== -->
-  <template id="tpl-logistics">
-    <section class="logistics-page">
-      <div class="logistics-bar">
-        <strong>Logistics</strong>
-        <button class="ghost lg-back" title="Voltar">←</button>
-        <button class="ghost lg-reload" title="Recarregar">⟳</button>
-        <button class="ghost lg-home" title="Ir para o monitoramento">Monitoramento</button>
-        <span class="lg-url muted small"></span>
-        <span class="chip lg-login"></span>
-      </div>
-      <div id="logistics-frame" class="logistics-frame"></div>
     </section>
   </template>
 
@@ -150,14 +127,54 @@
     </form>
   </template>
 
-  <!-- ========== WhatsApp (conexão, motoristas e contatos) ========== -->
-  <template id="tpl-whatsapp">
-    <section class="view">
-      <header class="view-header">
-        <h1>WhatsApp</h1>
-        <p class="muted">Conexão usada por todas as aplicações para enviar mensagens.</p>
+  <!-- ========== Configuracoes (menu unico) ========== -->
+  <template id="tpl-settings">
+    <section class="view rpa-page">
+      <header class="rpa-header">
+        <div class="rpa-title-row">
+          <h1>Configurações</h1>
+          <nav id="settings-tabs" class="subtabs">
+            <a class="subtab" data-sec="whatsapp" href="#/configuracoes/whatsapp">WhatsApp</a>
+            <a class="subtab" data-sec="enviar-prioridades" href="#/configuracoes/enviar-prioridades">Enviar Prioridades</a>
+            <a class="subtab" data-sec="insucessos-ichat" href="#/configuracoes/insucessos-ichat">Insucessos iChat</a>
+            <a class="subtab" data-sec="geral" href="#/configuracoes/geral">Geral</a>
+          </nav>
+        </div>
+        <p id="settings-desc" class="muted small rpa-desc"></p>
       </header>
+      <div id="settings-content"></div>
+    </section>
+  </template>
 
+  <template id="tpl-geral-config">
+    <form id="geral-form" class="card form">
+      <fieldset>
+        <legend>Envio de mensagens</legend>
+        <label class="field">
+          <span>Intervalo entre mensagens (milissegundos)</span>
+          <input type="number" min="0" max="60000" step="500" name="delayBetweenMessagesMs" />
+          <small class="muted">3000 = 3 segundos. Menos que isso aumenta o risco de bloqueio no WhatsApp.</small>
+        </label>
+      </fieldset>
+      <fieldset>
+        <legend>Histórico</legend>
+        <label class="field">
+          <span>Dias de histórico mantidos</span>
+          <input type="number" min="1" max="90" name="historyRetentionDays" />
+          <small class="muted">Padrão: 30 dias. Registros mais antigos são apagados sozinhos.</small>
+        </label>
+      </fieldset>
+      <div class="actions">
+        <button type="submit" class="primary">Salvar</button>
+        <button type="button" id="btn-open-userdata" class="ghost">Abrir pasta de dados</button>
+      </div>
+      <div id="geral-status" class="status"></div>
+    </form>
+  </template>
+
+  <!-- WhatsApp: conexao, motoristas e contatos (aba de Configuracoes) -->
+  <template id="tpl-whatsapp">
+    <div>
       <div>
         <div class="card">
           <h2>Conexão</h2>
@@ -216,7 +233,7 @@
           <div id="wa-groups" class="group-list"></div>
         </div>
       </div>
-    </section>
+    </div>
   </template>
 
   <!-- ========== RPA wrapper ========== -->
@@ -227,9 +244,9 @@
           <h1 id="rpa-title">RPA</h1>
           <nav class="subtabs">
             <a class="subtab" data-subtab="executar" href="#">Executar</a>
-            <a class="subtab" data-subtab="configuracoes" href="#">Configurações</a>
             <a class="subtab" data-subtab="historico" href="#">Histórico</a>
           </nav>
+          <a id="rpa-config-link" class="config-link" href="#/configuracoes" title="Configurações desta aplicação">⚙ Configurar</a>
         </div>
         <p id="rpa-desc" class="muted small rpa-desc"></p>
       </header>
@@ -398,7 +415,7 @@
         <label class="toggle">
           <input type="checkbox" name="sendDirectToDriver" />
           <span>Enviar direto para o motorista</span>
-          <small class="muted">Cada motorista recebe a própria mensagem: usa o telefone cadastrado em WhatsApp → Motoristas ou, se não tiver, o contato do WhatsApp com o mesmo nome.</small>
+          <small class="muted">Cada motorista recebe a própria mensagem: usa o telefone cadastrado em Configurações → WhatsApp → Motoristas ou, se não tiver, o contato do WhatsApp com o mesmo nome.</small>
         </label>
       </fieldset>
 
@@ -437,23 +454,8 @@
         </label>
       </fieldset>
 
-      <fieldset>
-        <legend>Envio</legend>
-        <label class="field">
-          <span>Intervalo entre mensagens (milissegundos)</span>
-          <input type="number" min="0" max="60000" step="500" name="delayBetweenMessagesMs" />
-          <small class="muted">3000 = 3 segundos. Menos que isso aumenta o risco de bloqueio no WhatsApp.</small>
-        </label>
-        <label class="field">
-          <span>Dias de histórico mantidos</span>
-          <input type="number" min="1" max="90" name="historyRetentionDays" />
-          <small class="muted">Padrão: 30 dias. Registros mais antigos são apagados sozinhos.</small>
-        </label>
-      </fieldset>
-
       <div class="actions">
         <button type="submit" class="primary">Salvar</button>
-        <button type="button" id="btn-open-userdata" class="ghost">Abrir pasta de dados</button>
       </div>
       <div id="settings-status" class="status"></div>
     </form>

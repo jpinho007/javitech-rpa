@@ -68,7 +68,7 @@ class PriorityRunner extends EventEmitter {
     this.log('Mercado Livre aberto aqui no app (Logistics).');
     this.log(baileys.isConnected()
       ? 'WhatsApp conectado.'
-      : 'Atenção: o WhatsApp não está conectado. Conecte na tela "WhatsApp" antes de enviar.',
+      : 'Atenção: o WhatsApp não está conectado. Conecte em Configurações → WhatsApp antes de enviar.',
     baileys.isConnected() ? 'info' : 'warn');
     this.setState('login');
     this.emit('browsers-opened', {});
@@ -227,7 +227,7 @@ class PriorityRunner extends EventEmitter {
       delayMs: config.delayBetweenMessagesMs,
       sendOne: async r => {
         if (!r.contact) {
-          throw new Error(`Sem telefone para "${r.driver}" (${r.missingReason || 'não encontrado'}). Cadastre em WhatsApp → Motoristas.`);
+          throw new Error(`Sem telefone para "${r.driver}" (${r.missingReason || 'não encontrado'}). Cadastre em Configurações → WhatsApp → Motoristas.`);
         }
         await send(r.contact, r.message);
       },

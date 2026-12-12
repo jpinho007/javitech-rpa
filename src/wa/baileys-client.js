@@ -330,7 +330,7 @@ class BaileysClient extends EventEmitter {
 
   _requireOpen() {
     if (!this.isConnected()) {
-      throw new Error('WhatsApp (conexão direta) não está conectado. Abra a tela "WhatsApp" no menu e conecte.');
+      throw new Error('WhatsApp (conexão direta) não está conectado. Conecte em Configurações → WhatsApp.');
     }
     return this.sock;
   }
@@ -381,7 +381,7 @@ class BaileysClient extends EventEmitter {
     if (matches.length > 1) {
       throw new Error(`Existem ${matches.length} grupos chamados "${t.name}". Renomeie um deles para diferenciar.`);
     }
-    throw new Error(`Nenhum contato ou grupo chamado "${t.name}". Confira o nome exato, sincronize os contatos na tela WhatsApp ou use o número.`);
+    throw new Error(`Nenhum contato ou grupo chamado "${t.name}". Confira o nome exato, sincronize os contatos em Configurações → WhatsApp ou use o número.`);
   }
 
   async sendText(rawTarget, text) {
