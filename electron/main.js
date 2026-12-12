@@ -29,6 +29,7 @@ const { normalizePhone, normalizeName } = require('../src/wa/targets');
 const { setupAutoUpdater } = require('./updater');
 const logistics = require('./logistics');
 const ichat = require('./ichat');
+const { IchatRunner } = require('../src/ichat/runner');
 
 logistics.credentials().setDir(USER_DATA_DIR);
 ichat.credentials().setDir(USER_DATA_DIR);
@@ -41,6 +42,14 @@ let presetRunner = null;
 let updaterCtl = null;
 let updateBypassed = false;
 
+// Robo de insucessos do iChat: comanda o robo injetado na pagina.
+const ichatRunner = new IchatRunner({
+  evaluate: (expr, ms) => ichat.evaluate(expr, ms),
+  pageState: () => ichat.state(),
+  history,
+  getConfig: () => config.__load()
+});
+
 function broadcast(channel, payload) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
 }
@@ -49,6 +58,9 @@ function broadcast(channel, payload) {
 function forward(emitter, prefix, events) {
   events.forEach(ev => emitter.on(ev, payload => broadcast(prefix + ev, payload)));
 }
+
+ichatRunner.on('update', s => broadcast('ichat:robot', s));
+ichatRunner.on('log', e => log[e.level === 'error' ? 'error' : 'info']('[ichat-robo]', e.message));
 
 // Sessao da conexao direta do WhatsApp fica em userData/.wa-auth
 baileys.setAuthDir(path.join(USER_DATA_DIR, '.wa-auth'));
@@ -110,7 +122,7 @@ app.whenReady().then(() => {
   mainWindow.webContents.once('did-finish-load', () => {
     // Atualizacao baixada com o app em uso (pessoa ja liberou a tela de
     // atualizacao): nao reinicia no meio do trabalho, instala ao fechar.
-    updaterCtl = setupAutoUpdater(mainWindow, log, { canRestartNow: () => !updateBypassed });
+    updaterCtl = setupAutoUpdater(mainWindow, log, { canRestartNow: () => !updateBypassed && !ichatRunner.isRunning() });
     // Carrega o Mercado Livre escondido: o menu ja mostra se esta logado.
     try { logistics.ensure(); } catch (e) { log.error('[logistics] falha ao carregar:', e); }
   });
@@ -281,6 +293,14 @@ ipcMain.handle('ichat:show', (_e, bounds) => { ichat.show(bounds); return true; 
 ipcMain.handle('ichat:hide', () => { ichat.hide(); return true; });
 ipcMain.handle('ichat:navigate', (_e, action) => { ichat.navigate(action); return true; });
 ipcMain.handle('ichat:state', () => ichat.state());
+ipcMain.handle('ichat:robot-state', () => ichatRunner.state());
+ipcMain.handle('ichat:robot-start', (_e, mode) => {
+  ichat.ensure();
+  // Nao espera terminar: o andamento vai pelo evento 'ichat:robot'.
+  ichatRunner.start(mode).catch(e => log.error('[ichat-robo]', e));
+  return ichatRunner.state();
+});
+ipcMain.handle('ichat:robot-stop', () => { ichatRunner.stop(); return ichatRunner.state(); });
 ipcMain.handle('ichat:cred-info', () => ichat.credentials().info());
 ipcMain.handle('ichat:cred-save', (_e, { user, pass } = {}) => {
   const r = ichat.credentials().save(user, pass);

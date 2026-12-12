@@ -167,9 +167,7 @@ async function renderRpaPage(rpaId, subtab) {
     return renderPrioridadesExecutar(content);
   }
   if (rpaId === 'insucessos-ichat') {
-    // So a tela do iChat (o relatorio fica no painel do robo): sem sub-abas.
-    $('.rpa-title-row .subtabs').classList.add('hidden');
-    if (subtab !== 'executar') { go('/rpa/insucessos-ichat'); return; }
+    if (subtab === 'historico') return renderIchatHistorico(content);
     return renderIchat(content);
   }
   if (rpaId === 'chat-preset') {
@@ -916,14 +914,16 @@ function renderBucket(target, label, entries) {
     const time = t.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     const date = t.toLocaleDateString('pt-BR');
     const ok = e.status === 'success';
+    const skipped = e.status === 'skipped';
     // Mensagens Prontas gravam o destino nos dois campos: nao repete.
     const dest = e.contact && e.contact !== e.driver ? '→ ' + fmtDest(e) : '';
-    const meta = [dest, e.routeId ? 'rota ' + e.routeId : ''].filter(Boolean).join(' · ');
+    const meta = [dest, e.routeId ? 'rota ' + e.routeId : '', e.motivo || ''].filter(Boolean).join(' · ');
+    const label = ok ? '✓ Enviado' : skipped ? '– Pulado' : '✗ Falhou';
     row.innerHTML = `
       <div class="time">${date}<br>${time}</div>
       <div class="driver">${escapeHtml(e.driver || '—')}</div>
-      <div class="contact">${escapeHtml(meta)}${!ok && e.error ? `<div class="error-text">${escapeHtml(e.error)}</div>` : ''}</div>
-      <div class="status ${ok ? 'success' : 'failed'}">${ok ? '✓ Enviado' : '✗ Falhou'}</div>
+      <div class="contact">${escapeHtml(meta)}${!ok && e.error ? `<div class="${skipped ? 'muted' : 'error-text'}">${escapeHtml(e.error)}</div>` : ''}</div>
+      <div class="status ${ok ? 'success' : skipped ? 'skipped' : 'failed'}">${label}</div>
     `;
     div.appendChild(row);
   }
@@ -1528,7 +1528,7 @@ function updateIchatBar() {
     const cls = ichatState.robot ? 'on' : (ichatState.loading || !ichatState.started ? 'pending' : 'off');
     el.className = 'chip ic-robot ' + cls;
     el.innerHTML = '<i class="dot ' + cls + '"></i>' +
-      (ichatState.robot ? 'Robô pronto (painel no canto inferior esquerdo)' : (cls === 'pending' ? 'Carregando...' : 'Robô não carregou — clique em ⟳'));
+      (ichatState.robot ? (ichatState.loggedIn ? 'Robô pronto' : 'Faça login no iChat') : (cls === 'pending' ? 'Carregando...' : 'Robô não carregou — clique em ⟳'));
   });
 }
 
@@ -1540,8 +1540,193 @@ async function renderIchat(container) {
   root.querySelector('.ic-reload').addEventListener('click', nav('reload'));
   root.querySelector('.ic-home').addEventListener('click', nav('home'));
   mountIchat($('#ichat-frame'));
-  ichatState = await window.javitech.ichat.state();
+  bindRobotPanel($('#robot-panel'));
+  const [st, robot, cfg] = await Promise.all([
+    window.javitech.ichat.state(),
+    window.javitech.ichat.robotState(),
+    window.javitech.settings.get()
+  ]);
+  ichatState = st;
+  robotState = robot;
+  ichatGrupo = (cfg.ichat && cfg.ichat.grupo) || '';
   updateIchatBar();
+  renderRobotPanel();
+}
+
+// ----- Painel do robo (lado direito) -----
+let robotState = null;
+let ichatGrupo = '';
+const ROBOT_MODE = { todos: 'Tratando todos', simular: 'Simulação', um: 'Teste com 1 cliente' };
+const ROBOT_KIND = {
+  ok: ['ok', '✓ Tratado'],
+  pulado: ['skip', '– Pulado'],
+  problema: ['fail', '✗ Problema'],
+  parado: ['skip', '⏹ Parado']
+};
+
+function bindRobotPanel(el) {
+  el.addEventListener('click', async ev => {
+    const btn = ev.target.closest('button[data-a]');
+    if (!btn) return;
+    const a = btn.dataset.a;
+    if (a === 'parar') {
+      btn.disabled = true;
+      await window.javitech.ichat.robotStop();
+      return;
+    }
+    if (a === 'todos') {
+      const ok = await window.javitech.dialog.confirm({
+        title: 'Tratar todos os insucessos',
+        message: 'Tratar TODOS os insucessos (!) de todos os motoristas?',
+        detail: `O robô envia a mensagem para cada comprador e o print da conversa para o grupo "${ichatGrupo}".`,
+        buttons: ['Cancelar', 'Tratar todos']
+      });
+      if (ok !== 1) return;
+    }
+    btn.disabled = true;
+    try { robotState = await window.javitech.ichat.robotStart(a); }
+    catch (e) { robotState = { ...(robotState || {}), message: cleanIpcError(e), messageLevel: 'error' }; }
+    renderRobotPanel();
+  });
+}
+
+function robotItemHtml(it) {
+  const [cls, label] = ROBOT_KIND[it.kind] || ROBOT_KIND.problema;
+  const who = [it.cliente, it.parada ? 'parada ' + it.parada : ''].filter(Boolean).join(' · ') || it.motorista;
+  const sub = [it.motorista, it.rota ? 'R ' + it.rota : '', it.motivo].filter(Boolean).join(' · ');
+  return `<div class="robot-item ${cls}">
+    <div class="ri-top"><strong>${escapeHtml(who)}</strong><span class="ri-st">${label}</span></div>
+    <div class="muted small">${escapeHtml(sub)}</div>
+    ${it.detalhe ? `<div class="small ri-det">${escapeHtml(it.detalhe)}</div>` : ''}
+  </div>`;
+}
+
+function renderRobotPanel() {
+  const el = $('#robot-panel');
+  if (!el || !robotState) return;
+  const s = robotState;
+  const logged = !!ichatState.loggedIn;
+  const c = s.counts || { ok: 0, pulados: 0, problemas: 0 };
+  const hasResults = c.ok + c.pulados + c.problemas > 0 || (s.items || []).length > 0;
+  const pct = s.driverTotal ? Math.round(((s.driverIndex - (s.running ? 1 : 0)) / s.driverTotal) * 100) : 0;
+
+  let html = `
+    <h2>Robô de insucessos</h2>
+    <p class="muted small">Para cada insucesso (!): envia a mensagem ao comprador, tira o print da conversa e manda para o grupo
+      <strong>${escapeHtml(ichatGrupo || '—')}</strong>. <a href="#/configuracoes/insucessos-ichat">Alterar</a></p>`;
+
+  if (!logged && !s.running) {
+    html += `<div class="banner"><div class="grow small">← Entre no iChat ao lado. Para entrar sozinho, salve o login em
+      <a href="#/configuracoes/insucessos-ichat">Configurações</a>.</div></div>`;
+  }
+
+  if (s.running) {
+    html += `
+      <div class="robot-run">
+        <div class="ri-top"><strong>${escapeHtml(ROBOT_MODE[s.mode] || '')}</strong>
+          <span class="muted small">${s.driverTotal ? `motorista ${s.driverIndex} de ${s.driverTotal}` : ''}</span></div>
+        <div class="progress-row"><div class="progress-bar"><div class="progress-fill" style="width:${Math.max(0, pct)}%"></div></div></div>
+        <div class="small robot-phase">${escapeHtml(s.phase || '')}</div>
+        <div class="actions"><button type="button" class="ghost danger" data-a="parar" ${s.stopping ? 'disabled' : ''}>${s.stopping ? 'Parando...' : '⏹ Parar'}</button></div>
+      </div>`;
+  } else {
+    html += `
+      <div class="robot-actions">
+        <button type="button" class="primary" data-a="todos" ${logged ? '' : 'disabled'}>▶ Tratar todos</button>
+        <div class="robot-actions-row">
+          <button type="button" class="ghost" data-a="simular" ${logged ? '' : 'disabled'} title="Só lista o que seria tratado. Não envia nada.">🔍 Simular</button>
+          <button type="button" class="ghost" data-a="um" ${logged ? '' : 'disabled'} title="Trata só o primeiro cliente pendente.">Testar 1 cliente</button>
+        </div>
+      </div>`;
+  }
+
+  if (s.message && !s.running) {
+    html += `<div class="robot-msg ${s.messageLevel === 'error' ? 'err' : ''}">${escapeHtml(s.message)}</div>`;
+  }
+
+  if (hasResults) {
+    html += `<div class="stats robot-stats">
+      <span class="stat success">✓ ${c.ok} tratados</span>
+      <span class="stat">– ${c.pulados} pulados</span>
+      <span class="stat fail">✗ ${c.problemas} problemas</span></div>`;
+  }
+
+  if (s.simulation && s.simulation.items) {
+    const items = s.simulation.items;
+    const ign = items.filter(i => i.pulo).length;
+    html += `<h3 class="robot-h3">Simulação · ${items.length - ign} a tratar · ${ign} ignorados</h3>
+      <div class="robot-list">${items.map(i => `
+        <div class="robot-item ${i.pulo ? 'skip' : ''}">
+          <div class="ri-top"><strong>${escapeHtml([i.cliente, i.parada ? 'parada ' + i.parada : ''].filter(Boolean).join(' · ') || i.motorista)}</strong>
+            <span class="ri-st">${i.pulo ? 'ignorado' : 'a tratar'}</span></div>
+          <div class="muted small">${escapeHtml([i.motorista, 'R ' + i.rota, i.motivo].filter(Boolean).join(' · '))}</div>
+          ${i.pulo ? `<div class="small ri-det">${escapeHtml(i.pulo)}</div>` : ''}
+        </div>`).join('') || '<div class="muted small">Nenhum pendente.</div>'}</div>`;
+  }
+
+  if ((s.items || []).length) {
+    html += `<h3 class="robot-h3">Resultado desta rodada</h3>
+      <div class="robot-list">${s.items.map(robotItemHtml).join('')}</div>`;
+  }
+
+  html += `<div class="actions"><a class="link-btn" href="#/rpa/insucessos-ichat/historico">Ver histórico completo →</a></div>`;
+  el.innerHTML = html;
+}
+
+window.javitech.on('ichat:robot', s => {
+  robotState = s;
+  renderRobotPanel();
+});
+
+// ----- Historico do iChat -----
+async function renderIchatHistorico(container) {
+  container.appendChild(tpl('tpl-ichat-historico'));
+  const [cfg, { all, buckets }] = await Promise.all([
+    window.javitech.settings.get(),
+    window.javitech.history.load('insucessos-ichat')
+  ]);
+  const target = $('#ic-historico-buckets');
+  if (!target) return; // usuario ja saiu da tela
+  $('#ic-hist-retention').textContent = cfg.historyRetentionDays;
+  if (all.length === 0) {
+    target.innerHTML = '<div class="card muted">Sem registros ainda. Rode o robô na aba Executar.</div>';
+  } else {
+    renderBucket(target, 'Hoje', buckets.hoje);
+    renderBucket(target, 'Ontem', buckets.ontem);
+    renderBucket(target, 'Esta semana', buckets.semana);
+    renderBucket(target, 'Este mês', buckets.mes);
+    if (buckets.antigos && buckets.antigos.length) renderBucket(target, 'Mais antigos', buckets.antigos);
+  }
+  const csv = $('#btn-ic-csv');
+  csv.disabled = all.length === 0;
+  csv.addEventListener('click', () => downloadIchatCsv(all));
+  $('#btn-ic-clear-history').addEventListener('click', async () => {
+    const ok = await window.javitech.dialog.confirm({
+      title: 'Limpar histórico',
+      message: 'Apagar TODO o histórico do robô de insucessos?',
+      buttons: ['Cancelar', 'Apagar']
+    });
+    if (ok === 1) {
+      await window.javitech.history.clear('insucessos-ichat');
+      go('/rpa/insucessos-ichat/historico');
+    }
+  });
+}
+
+function downloadIchatCsv(entries) {
+  const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const STATUS = { success: 'Tratado', skipped: 'Pulado', failed: 'Problema' };
+  const head = ['Quando', 'Motorista', 'Rota', 'Cliente / parada', 'Motivo', 'Pacote', 'Situação', 'Detalhe'];
+  const rows = entries.map(e => [
+    new Date(e.sentAt).toLocaleString('pt-BR'), e.driver, e.routeId ? '\t' + e.routeId : '', e.contact,
+    e.motivo, e.pacote ? '\t' + e.pacote : '', STATUS[e.status] || e.status, e.error
+  ].map(q).join(';'));
+  const csv = '\ufeff' + [head.map(q).join(';'), ...rows].join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = 'insucessos_' + new Date().toISOString().slice(0, 10) + '.csv';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
 // Configuracoes: login do iChat (senha criptografada) + grupo do envio.
@@ -1613,8 +1798,10 @@ async function renderIchatConfig(container) {
 }
 
 window.javitech.on('ichat:nav', nav => {
+  const wasLogged = ichatState.loggedIn;
   ichatState = nav;
   updateIchatBar();
+  if (wasLogged !== nav.loggedIn) renderRobotPanel();
 });
 
 // ============== WHATSAPP (aba de Configurações) ==============

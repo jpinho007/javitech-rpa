@@ -635,5 +635,37 @@ legend + .ml-cred { margin-top: 0; padding-top: 0; border-top: none; }
 .ml-cred .actions { margin-top: 0; }
 
 /* Insucessos iChat */
-.ichat-page { height: 100%; }
+.ichat-page { height: auto; }
+.history-row .status.skipped { color: var(--text-muted); }
+
+/* Painel do robo de insucessos */
+.robot-panel h2 { margin: 0 0 6px; font-size: 18px; }
+.robot-panel > p { margin: 0 0 12px; }
+.robot-panel a { color: var(--primary); }
+.robot-panel .banner { margin-bottom: 12px; }
+.robot-actions { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 12px; }
+.robot-actions .primary { width: 100%; padding: 12px; font-size: 15px; }
+.robot-actions-row { display: flex; gap: 8px; }
+.robot-actions-row button { flex: 1; padding: 8px 10px; font-size: 13px; }
+.robot-run { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+.robot-run .progress-row { margin: 8px 0; }
+.robot-run .actions { margin-top: 8px; }
+.robot-phase { color: var(--text); min-height: 1.3em; word-break: break-word; }
+.robot-msg { font-size: 13px; padding: 8px 10px; border-radius: 8px; background: var(--bg-elev); margin-bottom: 10px; }
+.robot-msg.err { color: var(--error); border: 1px solid rgba(239,68,68,0.4); }
+.robot-stats { flex-wrap: wrap; gap: 10px; font-size: 13px; }
+.robot-h3 { margin: 14px 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--text-muted); }
+.robot-list { display: flex; flex-direction: column; gap: 6px; }
+.robot-item { border: 1px solid var(--border); border-left: 3px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--bg-elev); }
+.robot-item.ok { border-left-color: var(--success); }
+.robot-item.fail { border-left-color: var(--error); }
+.robot-item.skip { opacity: 0.8; }
+.ri-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.ri-top strong { font-size: 13px; }
+.ri-st { font-size: 11px; font-weight: 700; white-space: nowrap; color: var(--text-muted); }
+.robot-item.ok .ri-st { color: var(--success); }
+.robot-item.fail .ri-st { color: var(--error); }
+.ri-det { margin-top: 4px; word-break: break-word; }
+.robot-item.fail .ri-det { color: var(--error); }
+.link-btn { font-size: 13px; font-weight: 600; text-decoration: none; }
 .ichat-page .ic-url { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

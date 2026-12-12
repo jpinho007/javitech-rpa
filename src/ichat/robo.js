@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         iChat - Robô de Insucessos (EcoExpress)
 // @namespace    ichatauto
-// @version      1.3
+// @version      1.4
 // @description  Trata automaticamente os insucessos (!) de todos os motoristas: Enviar ao Comprador -> Print -> grupo CGB.
 // @match        https://ichat.impactasistemas.com.br/*
 // @grant        none
@@ -17,6 +17,9 @@
   // Grupo que recebe o print. No Javitech RPA vem da tela Configurações (window.__roboConfig).
   const GRUPO_PADRAO = 'CGB - Eco Express - SMR1';
   const grupo = () => ((window.__roboConfig && window.__roboConfig.grupo) || GRUPO_PADRAO).trim();
+  // Dentro do Javitech RPA o painel e o relatorio ficam no app: aqui so os
+  // passos (window.__robo). No Tampermonkey, continua com o painel flutuante.
+  const NO_APP = !!(window.__roboConfig && window.__roboConfig.app);
   const LOG_KEY = 'robo_insucessos_log_v1';
   // Motivos que NÃO recebem mensagem (o robô pula). Basta o começo do texto, sem diferença de maiúsculas/acentos.
   const MOTIVOS_IGNORADOS = ['Faltando', 'Endereço Não Visitado'];
@@ -171,6 +174,7 @@
   // ===================== LOG / RELATÓRIO =====================
   function lerLog() { try { return JSON.parse(localStorage.getItem(LOG_KEY) || '[]'); } catch (e) { return []; } }
   function gravarLog(reg) {
+    if (NO_APP) return;
     const l = lerLog(); l.push(reg);
     try { localStorage.setItem(LOG_KEY, JSON.stringify(l.slice(-2000))); } catch (e) {}
     atualizarPainel();
@@ -251,7 +255,7 @@
       await sleep(600);
       reg.status = 'ok';
     } catch (e) {
-      if (e instanceof Parado) { reg.status = 'parado'; reg.detalhe = e.message; gravarLog(reg); throw e; }
+      if (e instanceof Parado) { reg.status = 'parado'; reg.detalhe = e.message; gravarLog(reg); e.reg = reg; throw e; }
       reg.detalhe = e.message;
       if (reg.etapa === 'mensagem enviada' && !/PRINT N/.test(reg.detalhe)) reg.detalhe = 'MENSAGEM ENVIADA, mas o print falhou: ' + reg.detalhe + ' — mandar o print à mão';
       if (e instanceof Pular) {
@@ -267,7 +271,7 @@
     const virouCheck = () => { const c = acharCard(d.chave); return c && ehTratado(c) && !ehPendente(c); };
     try { await esperar(virouCheck, 20000, 'card virar ✓'); reg.conferido = 'sim ✓'; }
     catch (e) {
-      if (e instanceof Parado) { reg.conferido = 'não conferido (parado)'; gravarLog(reg); throw e; }
+      if (e instanceof Parado) { reg.conferido = 'não conferido (parado)'; gravarLog(reg); e.reg = reg; throw e; }
       reg.conferido = acharCard(d.chave) ? 'NÃO (ainda com !)' : 'card não encontrado';
     }
     gravarLog(reg);
@@ -323,6 +327,42 @@
       rodando = false; atualizarPainel();
       if (modo === 'simular') mostrarSimulacao(achados);
     }
+  }
+
+  // ===================== API PARA O APP =====================
+  if (NO_APP) {
+    // Cada passo devolve { ok, v } / { ok: false, erro } / { parado: true, v }.
+    const passo = fn => async (...args) => {
+      try { return { ok: true, v: await fn(...args) }; }
+      catch (e) {
+        if (e instanceof Parado) return { ok: false, parado: true, erro: e.message, v: e.reg || null };
+        return { ok: false, erro: (e && e.message) || String(e) };
+      }
+    };
+    window.__robo = {
+      versao: '1.4',
+      parar() { pararPedido = true; return true; },
+      preparar: passo(async () => { pararPedido = false; await fecharTudo(); return true; }),
+      motoristas: passo(async () => motoristas().map(m => ({ rota: m.rota, nome: m.nome, falhas: m.falhas }))),
+      abrir: passo(async rota => { pararPedido = false; const m = await abrirMotorista(rota); return { rota: m.rota, nome: m.nome }; }),
+      pendentes: passo(async incluirIgnorados => cardsPendentes(incluirIgnorados).map(c => {
+        const d = dadosCard(c);
+        return { ...d, pulo: motivoPulo(d) };
+      })),
+      tratar: passo(async (chave, mot) => {
+        const c = acharCard(chave);
+        if (!c) throw new Error('O cliente sumiu da lista do motorista');
+        return tratarCliente(c, mot);
+      })
+    };
+    // Parado no meio de um cliente: o app grava o que ja tinha acontecido.
+    const tratarOrig = window.__robo.tratar;
+    window.__robo.tratar = async (chave, mot) => {
+      const r = await tratarOrig(chave, mot);
+      if (r.parado && r.v) return { ok: true, v: r.v };
+      return r;
+    };
+    return;
   }
 
   // ===================== PAINEL =====================
