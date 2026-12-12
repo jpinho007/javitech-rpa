@@ -182,7 +182,7 @@ async function renderRpaPage(rpaId, subtab) {
 // ============== CONFIGURAÇÕES (menu único) ==============
 const SETTINGS_SECTIONS = {
   whatsapp: { desc: 'Conexão usada por todas as aplicações, lista de motoristas e contatos.', render: c => renderWhatsapp(c) },
-  'enviar-prioridades': { desc: 'Para onde vão as mensagens, login do Logistics e regras das paradas.', render: c => renderPrioridadesConfig(c) },
+  'enviar-prioridades': { desc: 'Login do Logistics e regras das paradas.', render: c => renderPrioridadesConfig(c) },
   'insucessos-ichat': { desc: 'Login do iChat e grupo que recebe o print.', render: c => renderIchatConfig(c) },
   geral: { desc: 'Intervalo entre mensagens, histórico e pasta de dados.', render: c => renderGeralConfig(c) }
 };
@@ -538,9 +538,9 @@ function renderPreviewRows() {
 
     const sit = tr.querySelector('.c-sit');
     if (!m.missingPhone) {
-      const label = !m.sendDirect ? 'Contato fixo' : (SOURCE_LABEL[m.contactSource] || '');
+      const label = SOURCE_LABEL[m.contactSource] || '';
       sit.innerHTML = `<span class="src ${m.contactSource === 'contatos-novo' ? 'new' : ''}">${escapeHtml(label)}</span>`;
-    } else if (m.sendDirect) {
+    } else {
       sit.innerHTML = `
         <div class="warn-text small">Sem telefone</div>
         <form class="reg-form">
@@ -553,8 +553,6 @@ function renderPreviewRows() {
         ev.preventDefault();
         registerFromPreview(m, form.querySelector('input'), form.querySelector('button'), sit.querySelector('.reg-err'));
       });
-    } else {
-      sit.innerHTML = `<span class="warn-text small">${escapeHtml(m.missingReason || 'Sem destino. Configure em Configurações → Enviar Prioridades.')}</span>`;
     }
 
     tr.querySelector('input[type=checkbox]').addEventListener('change', ev => {
@@ -782,8 +780,6 @@ async function renderPrioridadesConfig(container) {
   const cfg = await window.javitech.settings.get();
   const f = $('#settings-form');
   if (!f) return; // usuario ja saiu da tela
-  f.contactName.value = cfg.whatsapp.contactName || '';
-  f.sendDirectToDriver.checked = !!cfg.whatsapp.sendDirectToDriver;
   f.residentialPackageThreshold.value = cfg.residentialPackageThreshold;
   f.residentialAnnotationThreshold.value = cfg.residentialAnnotationThreshold;
   const num = numField;
@@ -793,10 +789,6 @@ async function renderPrioridadesConfig(container) {
     const status = $('#settings-status');
     const btn = f.querySelector('button[type=submit]');
     const partial = {
-      whatsapp: {
-        contactName: f.contactName.value.trim(),
-        sendDirectToDriver: f.sendDirectToDriver.checked
-      },
       residentialPackageThreshold: num(f.residentialPackageThreshold, 5, 1, 50),
       residentialAnnotationThreshold: num(f.residentialAnnotationThreshold, 20, 1, 200)
     };

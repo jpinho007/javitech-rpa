@@ -262,6 +262,14 @@ class BaileysClient extends EventEmitter {
           return;
         }
         if (!this.wantConnected) { this.setStatus('disconnected'); return; }
+        // 440 / "conflict": a mesma sessao foi aberta em outro lugar (outra
+        // copia do app). Reconectar so derrubaria a outra, em loop: para aqui.
+        if (code === DisconnectReason.connectionReplaced || /conflict|replaced/i.test((err && err.message) || '')) {
+          this.wantConnected = false;
+          this.lastError = 'Este WhatsApp foi conectado em outro lugar (outra janela do Javitech RPA aberta?). Feche a outra e clique em "Conectar".';
+          this.setStatus('disconnected');
+          return;
+        }
         if (wasQr && !this.hasSession()) {
           // QR expirou sem ninguem escanear: para de gerar QR em segundo plano.
           this.wantConnected = false;

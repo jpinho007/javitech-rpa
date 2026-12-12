@@ -3,6 +3,13 @@ const path = require('path');
 const fs = require('fs');
 const log = require('electron-log');
 
+// Uma copia so: duas abertas brigam pela mesma sessao do WhatsApp (uma
+// derruba a outra sem parar). A segunda so traz a primeira pra frente.
+if (!app.requestSingleInstanceLock()) {
+  app.exit(0);
+  return;
+}
+
 // userData fica em %APPDATA%/Javitech RPA - todos os arquivos de estado
 // (config.json, historico, sessao do WhatsApp, senhas criptografadas) ficam la.
 const USER_DATA_DIR = app.getPath('userData');
@@ -90,6 +97,13 @@ function createWindow() {
   logistics.attach(mainWindow, nav => broadcast('logistics:nav', nav));
   ichat.attach(mainWindow, nav => broadcast('ichat:nav', nav));
 }
+
+app.on('second-instance', () => {
+  if (!mainWindow) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+});
 
 app.whenReady().then(() => {
   createWindow();

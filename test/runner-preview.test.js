@@ -39,17 +39,11 @@ test('countStops', () => {
   assert.equal(countStops({ sacas: [1], residenciais: [1, 2] }), 3);
 });
 
-test('contato fixo: todas pro mesmo destino, pula rotas vazias e com erro', () => {
-  const list = preview({ sendDirectToDriver: false, contactName: '61999998888' });
-  assert.deepEqual(list.map(x => x.id), ['1', '2']);
-  assert.ok(list.every(x => x.contact === '61999998888' && !x.missingPhone));
-});
-
-test('direto pro motorista: cadastro primeiro, depois contatos do WhatsApp', () => {
+test('cada motorista: cadastro primeiro, depois contatos do WhatsApp; pula vazias e com erro', () => {
   const list = preview({
-    sendDirectToDriver: true,
     driverPhones: [{ name: 'Jose da Silva', phone: '5561999998888' }]
   });
+  assert.deepEqual(list.map(x => x.id), ['1', '2']);
   assert.equal(list[0].contact, '5561999998888');
   assert.equal(list[0].missingPhone, false);
   assert.equal(list[0].contactSource, 'cadastro');
@@ -65,24 +59,24 @@ test('direto pro motorista: cadastro primeiro, depois contatos do WhatsApp', () 
   ]);
 
   // Na proxima vez ja vem do cadastro
-  const again = preview({ sendDirectToDriver: true });
+  const again = preview({});
   assert.equal(again[1].contactSource, 'cadastro');
 });
 
 test('conexao direta: sem cadastro e sem contato fica marcado com motivo', () => {
-  const list = preview({ sendDirectToDriver: true, driverPhones: [] });
+  const list = preview({ driverPhones: [] });
   assert.equal(list[0].missingPhone, true);
   assert.match(list[0].missingReason, /sem telefone/);
 });
 
 test('retryFailed reenvia so as falhas e busca o telefone de novo', async () => {
-  config.__save({ whatsapp: { sendDirectToDriver: true, driverPhones: [] } });
+  config.__save({ whatsapp: { driverPhones: [] } });
   config.__reload();
   const r = new PriorityRunner();
   r.getContacts = () => [{ name: 'Pedro Alves', phone: '5561955554444' }];
   r.failed = [
-    { id: '7', driver: 'Pedro Alves', contact: null, sendDirect: true, missingPhone: true, message: 'x' },
-    { id: '8', driver: 'Sem Contato', contact: null, sendDirect: true, missingPhone: true, message: 'y' }
+    { id: '7', driver: 'Pedro Alves', contact: null, missingPhone: true, message: 'x' },
+    { id: '8', driver: 'Sem Contato', contact: null, missingPhone: true, message: 'y' }
   ];
   let sent = null;
   r.runSend = async function () { sent = this.toSend; return { ok: 0, fail: 0, total: sent.length }; };
@@ -95,7 +89,7 @@ test('retryFailed reenvia so as falhas e busca o telefone de novo', async () => 
 });
 
 test('preview traz o numero de paradas de cada rota', () => {
-  const list = preview({ sendDirectToDriver: false, contactName: 'X' });
+  const list = preview({});
   assert.deepEqual(list.map(x => x.stops), [1, 1]);
 });
 

@@ -15,7 +15,7 @@ const history = require('./history');
 //   'browsers-opened'  {}      -> Mercado Livre pronto pra login
 //   'routes-found'     [{id, driver}]
 //   'extract-progress' {index, total, route}
-//   'preview-ready'    [{id, driver, contact, contactSource, message, sendDirect, missingPhone, missingReason}]
+//   'preview-ready'    [{id, driver, contact, contactSource, message, stops, missingPhone, missingReason}]
 //   'send-progress'    {index, total, route, status, error?}
 //   'send-done'        {ok, fail, total, aborted}
 //   'state'            'idle'|'opening'|'login'|'ready'|'extracting'|'previewing'|'sending'|'done'|'error'
@@ -137,13 +137,11 @@ class PriorityRunner extends EventEmitter {
 
   /**
    * Gera o preview (mensagens prontas) das rotas com conteudo. Tambem
-   * decide o "contato" de cada uma (fixo ou do motorista).
+   * acha o telefone do motorista de cada uma.
    */
   buildPreview() {
     this.setState('previewing');
     const cfg = config.__load();
-    const sendDirect = !!cfg.whatsapp.sendDirectToDriver;
-    const fixedContact = cfg.whatsapp.contactName;
 
     let contactsCache = null;
     const contacts = () => contactsCache || (contactsCache = this.getContacts());
@@ -155,22 +153,15 @@ class PriorityRunner extends EventEmitter {
     for (const r of this.results) {
       if (r.skip || !r.data || countStops(r.data) === 0) continue;
       const message = buildMessage(r.driver, r.data);
-      let contact;
-      let contactSource = null;
-      let missingReason = null;
-      if (!sendDirect) {
-        contact = fixedContact;
-      } else {
-        // Telefone do cadastro do app ou, se nao tiver, do contato salvo
-        // no WhatsApp com o mesmo nome do motorista.
-        const res = resolveDriverPhone(cfg.whatsapp.driverPhones, contacts(), r.driver);
-        contact = res.phone;
-        contactSource = res.source || null;
-        missingReason = res.reason || null;
-        if (res.source === 'contatos') {
-          autoAdded.push({ name: fullNameTitleCase(r.driver), phone: res.phone });
-          contactSource = 'contatos-novo';
-        }
+      // Telefone do cadastro do app ou, se nao tiver, do contato salvo
+      // no WhatsApp com o mesmo nome do motorista.
+      const res = resolveDriverPhone(cfg.whatsapp.driverPhones, contacts(), r.driver);
+      const contact = res.phone;
+      let contactSource = res.source || null;
+      const missingReason = res.reason || null;
+      if (res.source === 'contatos') {
+        autoAdded.push({ name: fullNameTitleCase(r.driver), phone: res.phone });
+        contactSource = 'contatos-novo';
       }
       this.toSend.push({
         id: r.id,
@@ -178,7 +169,6 @@ class PriorityRunner extends EventEmitter {
         contact,
         contactSource,
         message,
-        sendDirect,
         stops: countStops(r.data),
         missingPhone: !contact,
         missingReason
@@ -203,7 +193,6 @@ class PriorityRunner extends EventEmitter {
     if (this.failed.length === 0) return { ok: 0, fail: 0, total: 0, aborted: false };
     const cfg = config.__load();
     this.toSend = this.failed.map(r => {
-      if (!r.sendDirect) return r;
       const res = resolveDriverPhone(cfg.whatsapp.driverPhones, this.getContacts(), r.driver);
       return res.phone
         ? { ...r, contact: res.phone, contactSource: res.source, missingPhone: false, missingReason: null }

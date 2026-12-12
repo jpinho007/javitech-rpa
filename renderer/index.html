@@ -198,7 +198,7 @@
 
         <div class="card">
           <h2>Motoristas</h2>
-          <p class="muted small">Usado pela "Enviar Prioridades" com "Enviar direto para o motorista" ligado. Quem não estiver nesta lista é procurado nos seus <strong>contatos do WhatsApp</strong> pelo mesmo nome do Mercado Livre (acentos e maiúsculas não importam).</p>
+          <p class="muted small">Usado pela "Enviar Prioridades" para mandar a mensagem de cada motorista. Quem não estiver nesta lista é procurado nos seus <strong>contatos do WhatsApp</strong> pelo mesmo nome do Mercado Livre (acentos e maiúsculas não importam).</p>
           <form id="wa-driver-form" class="driver-form">
             <input name="name" class="input" placeholder="Nome completo (igual ao Mercado Livre)" autocomplete="off" />
             <input name="phone" class="input" placeholder="Telefone com DDD" autocomplete="off" />
@@ -403,22 +403,6 @@
   <!-- ========== Configurações por RPA ========== -->
   <template id="tpl-prioridades-configuracoes">
     <form id="settings-form" class="card form">
-      <fieldset>
-        <legend>Envio no WhatsApp</legend>
-
-        <label class="field">
-          <span>Nome do contato fixo</span>
-          <input type="text" name="contactName" placeholder="Ex: MEU OI ou 61999998888" />
-          <small class="muted">Quando "Enviar direto para o motorista" estiver desmarcado, todas as mensagens vão para cá. Use o número com DDD ou o nome exato de um contato ou grupo.</small>
-        </label>
-
-        <label class="toggle">
-          <input type="checkbox" name="sendDirectToDriver" />
-          <span>Enviar direto para o motorista</span>
-          <small class="muted">Cada motorista recebe a própria mensagem: usa o telefone cadastrado em Configurações → WhatsApp → Motoristas ou, se não tiver, o contato do WhatsApp com o mesmo nome.</small>
-        </label>
-      </fieldset>
-
       <fieldset>
         <legend>Mercado Livre</legend>
         <div class="ml-cred">

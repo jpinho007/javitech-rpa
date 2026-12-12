@@ -18,10 +18,6 @@ const defaults = {
     detailUrlTemplate: 'https://envios.adminml.com/logistics/monitoring-distribution/detail/{id}?site=MLB'
   },
   whatsapp: {
-    // Destino fixo quando "enviar direto para o motorista" esta desligado:
-    // telefone, ou nome de contato/grupo do WhatsApp.
-    contactName: 'MEU OI',
-    sendDirectToDriver: false,
     // Motoristas cadastrados no app: [{ name: 'Nome do Motorista', phone: '5561999998888' }]
     driverPhones: []
   },
@@ -55,8 +51,11 @@ const defaults = {
 // Secoes que sao objetos (mescladas campo a campo).
 const SECTIONS = ['ml', 'whatsapp', 'ichat', 'presetChat'];
 // Chaves de versoes antigas que nao existem mais (modo WhatsApp Web,
-// Mercado Livre em navegador separado).
-const OBSOLETE = { whatsapp: ['url', 'mode'], ml: ['useExternalBrowser'] };
+// Mercado Livre em navegador separado, contato fixo).
+const OBSOLETE = {
+  whatsapp: ['url', 'mode', 'contactName', 'sendDirectToDriver'],
+  ml: ['useExternalBrowser']
+};
 
 function readUser() {
   const configPath = resolveConfigPath();
