@@ -1,6 +1,6 @@
 {
   "name": "javitech-rpa",
-  "version": "1.0.18",
+  "version": "1.0.19",
   "description": "Javitech RPA - automações operacionais (Enviar Prioridades, Insucessos iChat, Mensagens Prontas)",
   "main": "electron/main.js",
   "author": {
