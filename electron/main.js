@@ -132,6 +132,8 @@ function createWindow() {
   });
 
   // "Insucessos iChat" (iChat dentro do app, com o robo injetado)
+  ichat.credentials().setDir(USER_DATA_DIR);
+  ichat.setConfigGetter(() => config.__load().ichat);
   ichat.attach(mainWindow, nav => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('ichat:nav', nav);
   }, log);
@@ -181,7 +183,7 @@ const RPAS = [
   {
     id: 'insucessos-ichat',
     title: 'Insucessos iChat',
-    description: 'Abre o iChat aqui dentro e trata os insucessos (!): Enviar ao Comprador, print da conversa e envio ao grupo CGB.',
+    description: 'Abre o iChat aqui dentro e trata os insucessos (!): Enviar ao Comprador, print da conversa e envio ao grupo configurado.',
     enabled: true
   },
   {
@@ -349,6 +351,21 @@ ipcMain.handle('ichat:show', (_e, bounds) => { ichat.show(bounds); return true; 
 ipcMain.handle('ichat:hide', () => { ichat.hide(); return true; });
 ipcMain.handle('ichat:navigate', (_e, action) => { ichat.navigate(action); return true; });
 ipcMain.handle('ichat:state', () => ichat.state());
+ipcMain.handle('ichat:cred-info', () => ichat.credentials().info());
+ipcMain.handle('ichat:cred-save', (_e, { user, pass } = {}) => {
+  const r = ichat.credentials().save(user, pass);
+  ichat.resetLogin();
+  return r;
+});
+ipcMain.handle('ichat:cred-clear', () => ichat.credentials().clear());
+ipcMain.handle('ichat:save-config', (_e, partial) => {
+  const grupo = String((partial && partial.grupo) || '').trim();
+  if (!grupo) throw new Error('Informe o nome do grupo.');
+  config.__save({ ichat: { grupo } });
+  config.__reload();
+  ichat.pushConfig();
+  return config.__load().ichat;
+});
 // Usuario/senha do login do Logistics. A senha nunca volta pra tela.
 ipcMain.handle('logistics:cred-info', () => mlCredentials.info());
 ipcMain.handle('logistics:cred-save', (_e, { user, pass } = {}) => {

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         iChat - Robô de Insucessos (EcoExpress)
 // @namespace    ichatauto
-// @version      1.2
+// @version      1.3
 // @description  Trata automaticamente os insucessos (!) de todos os motoristas: Enviar ao Comprador -> Print -> grupo CGB.
 // @match        https://ichat.impactasistemas.com.br/*
 // @grant        none
@@ -14,7 +14,9 @@
   window.__roboInsucessos = true;
 
   // ===================== CONFIG =====================
-  const GRUPO = 'CGB - Eco Express - SMR1';
+  // Grupo que recebe o print. No Javitech RPA vem da tela Configurações (window.__roboConfig).
+  const GRUPO_PADRAO = 'CGB - Eco Express - SMR1';
+  const grupo = () => ((window.__roboConfig && window.__roboConfig.grupo) || GRUPO_PADRAO).trim();
   const LOG_KEY = 'robo_insucessos_log_v1';
   // Motivos que NÃO recebem mensagem (o robô pula). Basta o começo do texto, sem diferença de maiúsculas/acentos.
   const MOTIVOS_IGNORADOS = ['Faltando', 'Endereço Não Visitado'];
@@ -229,16 +231,16 @@
       // 7. (novo no iChat) o motorista da rota já vem marcado -> desmarcar tudo que não for o grupo
       await esperar(() => btnComeca('Grupos'), T.medio, 'janela de envio do print');
       for (let i = 0; i < 5; i++) {
-        const marcado = btnsTopo().find(b => /bg-wa-green\/15/.test(b.className) && txt(b) !== GRUPO);
+        const marcado = btnsTopo().find(b => /bg-wa-green\/15/.test(b.className) && txt(b) !== grupo());
         if (!marcado) break;
         await clicar(marcado); await sleep(500);
       }
       // 7b. aba grupos + grupo CGB
       await clicar(await esperar(() => btnComeca('Grupos'), T.medio, 'aba Grupos'));
-      await clicar(await esperar(() => btnTexto(GRUPO), T.curto, 'grupo ' + GRUPO));
+      await clicar(await esperar(() => btnTexto(grupo()), T.curto, 'grupo ' + grupo()));
       await sleep(500);
       const selecionados = btnsTopo().filter(b => /bg-wa-green\/15/.test(b.className)).map(txt);
-      if (selecionados.length !== 1 || selecionados[0] !== GRUPO) throw new Error('Seleção inesperada (' + selecionados.join(', ') + ') — NÃO enviado');
+      if (selecionados.length !== 1 || selecionados[0] !== grupo()) throw new Error('Seleção inesperada (' + selecionados.join(', ') + ') — NÃO enviado');
       const leg = [...topo().querySelectorAll('textarea, input')].find(i => /Legenda/i.test(i.placeholder || ''));
       reg.pacote = ((leg && leg.value || '').match(/Pacote\s*(\d+)/) || [])[1] || '';
       // 8. enviar (botão com title="Enviar" — nunca o microfone)
@@ -365,7 +367,7 @@
     const a = e.target.closest('button')?.dataset.a; if (!a) return;
     if (a === 'parar') { pararPedido = true; status('Parando após o passo atual…'); return; }
     if (a === 'rel') return mostrarRelatorio();
-    if (a === 'todos' && !confirm('Tratar TODOS os insucessos (!) de TODOS os motoristas?\nIsso envia mensagens aos compradores e prints ao grupo ' + GRUPO + '.')) return;
+    if (a === 'todos' && !confirm('Tratar TODOS os insucessos (!) de TODOS os motoristas?\nIsso envia mensagens aos compradores e prints ao grupo ' + grupo() + '.')) return;
     executar(a);
   });
 

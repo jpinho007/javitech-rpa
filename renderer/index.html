@@ -110,6 +110,46 @@
     </section>
   </template>
 
+  <template id="tpl-ichat-config">
+    <form id="ichat-form" class="card form">
+      <fieldset>
+        <legend>Login do iChat</legend>
+        <div class="ml-cred" style="margin-top:0;padding-top:0;border-top:0">
+          <p class="ml-cred-title"><b>Entrar automaticamente</b> <span id="ic-cred-state" class="chip"></span></p>
+          <small class="muted">Quando o iChat pedir login, o app preenche o e-mail e a senha e clica em "Entrar nas conversas". A senha fica criptografada neste computador.</small>
+          <div class="ml-cred-row">
+            <label class="field">
+              <span>E-mail</span>
+              <input type="text" name="icUser" autocomplete="off" spellcheck="false" placeholder="voce@empresa.com" />
+            </label>
+            <label class="field">
+              <span>Senha</span>
+              <input type="password" name="icPass" autocomplete="new-password" />
+            </label>
+          </div>
+          <div class="actions">
+            <button type="button" id="btn-ic-cred-save" class="primary">Salvar login</button>
+            <button type="button" id="btn-ic-cred-clear" class="ghost">Esquecer login</button>
+          </div>
+          <div id="ic-cred-status" class="status"></div>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Envio do print</legend>
+        <label class="field">
+          <span>Grupo que recebe o print</span>
+          <input type="text" name="grupo" spellcheck="false" placeholder="CGB - Eco Express - SMR1" />
+          <small class="muted">Escreva o nome do grupo exatamente como aparece na aba "Grupos" do iChat. O robô desmarca o motorista e manda só para esse grupo.</small>
+        </label>
+        <div class="actions">
+          <button type="submit" class="primary">Salvar grupo</button>
+        </div>
+        <div id="ic-grupo-status" class="status"></div>
+      </fieldset>
+    </form>
+  </template>
+
   <!-- ========== WhatsApp (modo de envio + conexão direta) ========== -->
   <template id="tpl-whatsapp">
     <section class="view">

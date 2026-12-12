@@ -15,6 +15,8 @@ const path = require('path');
 const PARTITION = 'persist:ichat';
 const HOME_URL = 'https://ichat.impactasistemas.com.br/';
 const ROBO_FILE = path.join(__dirname, '..', 'src', 'ichat', 'robo.js');
+const { buildIchatLoginScript } = require('../src/ichat/login');
+const credentials = require('./credentials').createStore('ichat-credentials.json');
 
 function isIchat(url) {
   try {
@@ -38,6 +40,44 @@ class Ichat {
     this.onNav = () => {};
     this.log = console;
     this.lastNav = { url: '', title: '', canGoBack: false, loading: false, robot: false, started: false };
+    this.getConfig = () => ({});
+    // Login automatico: uma tentativa por vez (senha errada nunca e repetida).
+    this.loginTried = false;
+    this.loginTimer = null;
+  }
+
+  credentials() { return credentials; }
+  setConfigGetter(fn) { this.getConfig = fn; }
+
+  // Credenciais mudaram: libera nova tentativa de login.
+  resetLogin() { this.loginTried = false; }
+
+  // Config que o robo le dentro da pagina (window.__roboConfig).
+  roboConfigJs() {
+    const c = this.getConfig() || {};
+    return 'window.__roboConfig = ' + JSON.stringify({ grupo: String(c.grupo || '') }) + ';';
+  }
+
+  // Grupo mudou nas Configuracoes: atualiza a pagina ja aberta.
+  pushConfig() {
+    if (!this.alive() || !isIchat(this.view.webContents.getURL())) return;
+    this.view.webContents.executeJavaScript(this.roboConfigJs(), true).catch(() => {});
+  }
+
+  tickLogin() {
+    if (!this.alive()) return;
+    const wc = this.view.webContents;
+    if (!isIchat(wc.getURL()) || wc.isLoading()) return;
+    const cred = credentials.load();
+    const allow = !!cred && !this.loginTried;
+    wc.executeJavaScript(buildIchatLoginScript(cred && cred.user, cred && cred.pass, allow), true).then(r => {
+      if (r === 'logged') this.loginTried = false;   // entrou: se cair de novo, pode tentar
+      else if (r === 'filled') this.loginTried = true;
+      if ((r === 'logged') !== !!this.lastNav.loggedIn) {
+        this.lastNav = { ...this.lastNav, loggedIn: r === 'logged' };
+        this.onNav(this.lastNav);
+      }
+    }).catch(() => {});
   }
 
   state() { return this.lastNav; }
@@ -58,7 +98,7 @@ class Ichat {
     if (!isIchat(wc.getURL())) return;
     let code;
     try { code = fs.readFileSync(ROBO_FILE, 'utf8'); } catch (e) { this.log.error('[ichat] robo nao encontrado:', e); return; }
-    wc.executeJavaScript(code, true)
+    wc.executeJavaScript(this.roboConfigJs() + '\n' + code, true)
       .then(() => wc.executeJavaScript('!!document.getElementById("robo-painel")', true))
       .then(ok => { this.lastNav = { ...this.lastNav, robot: !!ok }; this.onNav(this.lastNav); })
       .catch(e => this.log.error('[ichat] falha ao injetar o robo:', e));
@@ -101,6 +141,10 @@ class Ichat {
       if (isMainFrame && !inPage) this.lastNav = { ...this.lastNav, robot: false };
     });
     wc.on('did-finish-load', () => this.injectRobot());
+
+    clearInterval(this.loginTimer);
+    this.loginTimer = setInterval(() => this.tickLogin(), 1500);
+    wc.once('destroyed', () => clearInterval(this.loginTimer));
 
     this.view = view;
     wc.loadURL(HOME_URL).catch(() => {});

@@ -31,6 +31,10 @@ const defaults = {
     // Usado na conexao direta: [{ name: 'Nome do Motorista', phone: '5561999998888' }]
     driverPhones: []
   },
+  ichat: {
+    // Grupo do WhatsApp (no iChat) que recebe o print de cada insucesso
+    grupo: 'CGB - Eco Express - SMR1'
+  },
   routeIds: [],
   residentialPackageThreshold: 5,
   residentialAnnotationThreshold: 20,
@@ -69,6 +73,7 @@ function load() {
     ...user,
     ml: { ...defaults.ml, ...(user.ml || {}) },
     whatsapp: { ...defaults.whatsapp, ...(user.whatsapp || {}) },
+    ichat: { ...defaults.ichat, ...(user.ichat || {}) },
     presetChat: { ...defaults.presetChat, ...(user.presetChat || {}) }
   };
 }
@@ -81,6 +86,7 @@ function save(partial) {
     ...partial,
     ml: { ...current.ml, ...(partial.ml || {}) },
     whatsapp: { ...current.whatsapp, ...(partial.whatsapp || {}) },
+    ichat: { ...current.ichat, ...(partial.ichat || {}) },
     presetChat: { ...current.presetChat, ...(partial.presetChat || {}) }
   };
   fs.mkdirSync(path.dirname(configPath), { recursive: true });

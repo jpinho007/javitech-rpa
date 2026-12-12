@@ -52,7 +52,7 @@ function render() {
   // Telas com o Mercado Livre: ocupam tudo e o menu vira so icones.
   const full = route.kind === 'logistics' ||
     (route.kind === 'rpa' && route.rpaId === 'enviar-prioridades' && route.subtab === 'executar') ||
-    (route.kind === 'rpa' && route.rpaId === 'insucessos-ichat');
+    (route.kind === 'rpa' && route.rpaId === 'insucessos-ichat' && route.subtab === 'executar');
   view.classList.toggle('full', full);
   $('.app').classList.toggle('compact', full);
   if (route.kind === 'home') renderHome();
@@ -143,7 +143,8 @@ async function renderRpaPage(rpaId, subtab) {
 
   view.appendChild(tpl('tpl-rpa-page'));
   view.firstElementChild.classList.toggle('fill',
-    (rpaId === 'enviar-prioridades' && (!subtab || subtab === 'executar')) || rpaId === 'insucessos-ichat');
+    (rpaId === 'enviar-prioridades' && (!subtab || subtab === 'executar')) ||
+    (rpaId === 'insucessos-ichat' && (!subtab || subtab === 'executar')));
   $('#rpa-title').textContent = rpa.title;
   $('#rpa-desc').textContent = rpa.description;
 
@@ -162,8 +163,10 @@ async function renderRpaPage(rpaId, subtab) {
     return renderPrioridadesExecutar(content);
   }
   if (rpaId === 'insucessos-ichat') {
-    // So tem a tela do iChat: o relatorio fica no proprio painel do robo.
-    $('.subtabs').style.display = 'none';
+    // Executar (iChat + robo) e Configuracoes; o relatorio fica no painel do robo.
+    const hist = $('.subtab[data-subtab="historico"]');
+    if (hist) hist.style.display = 'none';
+    if (subtab === 'configuracoes') return renderIchatConfig(content);
     return renderIchat(content);
   }
   if (rpaId === 'chat-preset') {
@@ -1474,6 +1477,60 @@ async function renderIchat(container) {
   mountIchat($('#ichat-frame'));
   ichatState = await window.javitech.ichat.state();
   updateIchatBar();
+}
+
+// Configuracoes: login do iChat (senha criptografada) + grupo do envio.
+async function renderIchatConfig(container) {
+  container.appendChild(tpl('tpl-ichat-config'));
+  const f = $('#ichat-form');
+  const cfg = await window.javitech.settings.get();
+  f.grupo.value = (cfg.ichat && cfg.ichat.grupo) || '';
+
+  const say = (el, msg, ok) => {
+    el.textContent = msg;
+    el.className = 'status ' + (ok ? 'ok' : 'err');
+    if (ok) setTimeout(() => { if (el.textContent === msg) el.textContent = ''; }, 3000);
+  };
+  const errMsg = e => String(e && e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+
+  const paint = info => {
+    f.icUser.value = info.user || '';
+    f.icPass.value = '';
+    const saved = !!(info.user && info.hasPassword);
+    f.icPass.placeholder = saved ? '•••••••• (salva — deixe vazio para manter)' : '';
+    const st = $('#ic-cred-state');
+    st.textContent = saved ? 'salvo' : 'não salvo';
+    st.className = 'chip ' + (saved ? 'on' : 'off');
+    $('#btn-ic-cred-clear').disabled = !saved;
+    if (!info.available) {
+      say($('#ic-cred-status'), 'A criptografia do Windows não está disponível; não dá para salvar a senha.', false);
+      $('#btn-ic-cred-save').disabled = true;
+    }
+  };
+  paint(await window.javitech.ichat.credInfo());
+
+  $('#btn-ic-cred-save').addEventListener('click', async () => {
+    try {
+      paint(await window.javitech.ichat.credSave(f.icUser.value.trim(), f.icPass.value));
+      say($('#ic-cred-status'), '✓ Login salvo. O app entra sozinho na próxima vez que o iChat pedir login.', true);
+    } catch (e) { say($('#ic-cred-status'), errMsg(e), false); }
+  });
+  $('#btn-ic-cred-clear').addEventListener('click', async () => {
+    paint(await window.javitech.ichat.credClear());
+    say($('#ic-cred-status'), 'Login apagado.', true);
+  });
+  [f.icUser, f.icPass].forEach(i => i.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter') { ev.preventDefault(); $('#btn-ic-cred-save').click(); }
+  }));
+
+  f.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    try {
+      const r = await window.javitech.ichat.saveConfig({ grupo: f.grupo.value });
+      f.grupo.value = r.grupo;
+      say($('#ic-grupo-status'), '✓ Grupo salvo. O robô já usa o novo grupo.', true);
+    } catch (e) { say($('#ic-grupo-status'), errMsg(e), false); }
+  });
 }
 
 window.javitech.on('ichat:nav', nav => {

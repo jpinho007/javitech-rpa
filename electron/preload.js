@@ -55,7 +55,11 @@ contextBridge.exposeInMainWorld('javitech', {
     show: bounds => ipcRenderer.invoke('ichat:show', bounds),
     hide: () => ipcRenderer.invoke('ichat:hide'),
     navigate: action => ipcRenderer.invoke('ichat:navigate', action),
-    state: () => ipcRenderer.invoke('ichat:state')
+    state: () => ipcRenderer.invoke('ichat:state'),
+    credInfo: () => ipcRenderer.invoke('ichat:cred-info'),
+    credSave: (user, pass) => ipcRenderer.invoke('ichat:cred-save', { user, pass }),
+    credClear: () => ipcRenderer.invoke('ichat:cred-clear'),
+    saveConfig: partial => ipcRenderer.invoke('ichat:save-config', partial)
   },
   whatsapp: {
     state: () => ipcRenderer.invoke('wa:state'),
