@@ -51,6 +51,12 @@ contextBridge.exposeInMainWorld('javitech', {
     credSave: (user, pass) => ipcRenderer.invoke('logistics:cred-save', { user, pass }),
     credClear: () => ipcRenderer.invoke('logistics:cred-clear')
   },
+  ichat: {
+    show: bounds => ipcRenderer.invoke('ichat:show', bounds),
+    hide: () => ipcRenderer.invoke('ichat:hide'),
+    navigate: action => ipcRenderer.invoke('ichat:navigate', action),
+    state: () => ipcRenderer.invoke('ichat:state')
+  },
   whatsapp: {
     state: () => ipcRenderer.invoke('wa:state'),
     connect: () => ipcRenderer.invoke('wa:connect'),
@@ -75,7 +81,8 @@ contextBridge.exposeInMainWorld('javitech', {
       'runner:preset:send-progress', 'runner:preset:send-done',
       'updater:gate',
       'wa:status',
-      'logistics:nav'
+      'logistics:nav',
+      'ichat:nav'
     ];
     if (!allowed.includes(channel)) return () => {};
     const wrapped = (_e, payload) => handler(payload);

@@ -44,6 +44,7 @@ const { getMode } = require('../src/wa/sender');
 const { normalizePhone, normalizeName } = require('../src/wa/targets');
 const { setupAutoUpdater } = require('./updater');
 const logistics = require('./logistics');
+const ichat = require('./ichat');
 const mlCredentials = require('./ml-credentials');
 mlCredentials.setDir(USER_DATA_DIR);
 
@@ -129,6 +130,11 @@ function createWindow() {
   logistics.attach(mainWindow, config.__load().ml.monitoringUrl, nav => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('logistics:nav', nav);
   });
+
+  // "Insucessos iChat" (iChat dentro do app, com o robo injetado)
+  ichat.attach(mainWindow, nav => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('ichat:nav', nav);
+  }, log);
 }
 
 app.whenReady().then(async () => {
@@ -170,6 +176,12 @@ const RPAS = [
     id: 'enviar-prioridades',
     title: 'Enviar Prioridades',
     description: 'Lê as rotas do Mercado Livre e manda as prioridades de cada motorista no WhatsApp.',
+    enabled: true
+  },
+  {
+    id: 'insucessos-ichat',
+    title: 'Insucessos iChat',
+    description: 'Abre o iChat aqui dentro e trata os insucessos (!): Enviar ao Comprador, print da conversa e envio ao grupo CGB.',
     enabled: true
   },
   {
@@ -331,6 +343,12 @@ ipcMain.handle('logistics:show', (_e, bounds) => { logistics.show(bounds); retur
 ipcMain.handle('logistics:hide', () => { logistics.hide(); return true; });
 ipcMain.handle('logistics:navigate', (_e, action) => { logistics.navigate(action); return true; });
 ipcMain.handle('logistics:state', () => logistics.state());
+
+// === iChat (Insucessos) ===
+ipcMain.handle('ichat:show', (_e, bounds) => { ichat.show(bounds); return true; });
+ipcMain.handle('ichat:hide', () => { ichat.hide(); return true; });
+ipcMain.handle('ichat:navigate', (_e, action) => { ichat.navigate(action); return true; });
+ipcMain.handle('ichat:state', () => ichat.state());
 // Usuario/senha do login do Logistics. A senha nunca volta pra tela.
 ipcMain.handle('logistics:cred-info', () => mlCredentials.info());
 ipcMain.handle('logistics:cred-save', (_e, { user, pass } = {}) => {

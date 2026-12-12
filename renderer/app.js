@@ -47,10 +47,12 @@ function go(path) {
 function render() {
   const route = parseHash();
   unmountLogistics();
+  unmountIchat();
   view.innerHTML = '';
   // Telas com o Mercado Livre: ocupam tudo e o menu vira so icones.
   const full = route.kind === 'logistics' ||
-    (route.kind === 'rpa' && route.rpaId === 'enviar-prioridades' && route.subtab === 'executar');
+    (route.kind === 'rpa' && route.rpaId === 'enviar-prioridades' && route.subtab === 'executar') ||
+    (route.kind === 'rpa' && route.rpaId === 'insucessos-ichat');
   view.classList.toggle('full', full);
   $('.app').classList.toggle('compact', full);
   if (route.kind === 'home') renderHome();
@@ -70,9 +72,10 @@ const ICONS = {
   chat: '<path d="M21 12a8.5 8.5 0 0 1-12.4 7.6L3 21l1.5-5.2A8.5 8.5 0 1 1 21 12z"/>',
   box: '<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>',
   phone: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/>',
-  bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>'
+  bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>',
+  alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6"/><path d="M12 16.5v.5"/>'
 };
-const RPA_ICON = { 'enviar-prioridades': 'truck', 'chat-preset': 'chat' };
+const RPA_ICON = { 'enviar-prioridades': 'truck', 'chat-preset': 'chat', 'insucessos-ichat': 'alert' };
 
 function iconSvg(name) {
   return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ICONS.bolt}</svg>`;
@@ -140,7 +143,7 @@ async function renderRpaPage(rpaId, subtab) {
 
   view.appendChild(tpl('tpl-rpa-page'));
   view.firstElementChild.classList.toggle('fill',
-    rpaId === 'enviar-prioridades' && (!subtab || subtab === 'executar'));
+    (rpaId === 'enviar-prioridades' && (!subtab || subtab === 'executar')) || rpaId === 'insucessos-ichat');
   $('#rpa-title').textContent = rpa.title;
   $('#rpa-desc').textContent = rpa.description;
 
@@ -157,6 +160,11 @@ async function renderRpaPage(rpaId, subtab) {
     if (subtab === 'configuracoes') return renderPrioridadesConfig(content);
     if (subtab === 'historico')      return renderPrioridadesHistorico(content);
     return renderPrioridadesExecutar(content);
+  }
+  if (rpaId === 'insucessos-ichat') {
+    // So tem a tela do iChat: o relatorio fica no proprio painel do robo.
+    $('.subtabs').style.display = 'none';
+    return renderIchat(content);
   }
   if (rpaId === 'chat-preset') {
     if (subtab === 'configuracoes') return renderPresetConfig(content);
@@ -1400,6 +1408,77 @@ window.javitech.on('logistics:nav', nav => {
   updateLogisticsBars();
   updateMlDot();
   updateRunStatus();
+});
+
+// ============== INSUCESSOS iCHAT ==============
+// Mesmo esquema do Logistics: a pagina do iChat eh uma view nativa por cima
+// do <div id="ichat-frame">. O robo eh injetado pelo main na propria pagina.
+let ichatEl = null;
+let ichatCleanup = null;
+let ichatState = { url: '', loading: false, canGoBack: false, robot: false, started: false };
+
+function mountIchat(el) {
+  if (el && el === ichatEl) return;
+  unmountIchat();
+  ichatEl = el;
+  let raf = 0;
+  const send = () => {
+    raf = 0;
+    if (!ichatEl || !document.body.contains(ichatEl)) { unmountIchat(); return; }
+    const r = ichatEl.getBoundingClientRect();
+    const m = view.getBoundingClientRect();
+    const x = Math.max(r.left, m.left), y = Math.max(r.top, m.top);
+    const w = Math.min(r.right, m.right) - x, h = Math.min(r.bottom, m.bottom) - y;
+    window.javitech.ichat.show({ x, y, width: Math.max(0, w), height: Math.max(0, h) });
+  };
+  const schedule = () => { if (!raf) raf = requestAnimationFrame(send); };
+  const ro = new ResizeObserver(schedule);
+  ro.observe(ichatEl);
+  window.addEventListener('resize', schedule);
+  document.addEventListener('scroll', schedule, true);
+  ichatCleanup = () => {
+    ro.disconnect();
+    window.removeEventListener('resize', schedule);
+    document.removeEventListener('scroll', schedule, true);
+    if (raf) cancelAnimationFrame(raf);
+  };
+  send();
+}
+
+function unmountIchat() {
+  if (!ichatEl) return;
+  ichatEl = null;
+  if (ichatCleanup) ichatCleanup();
+  ichatCleanup = null;
+  window.javitech.ichat.hide();
+}
+
+function updateIchatBar() {
+  $$('.ic-url').forEach(el => { el.textContent = (ichatState.loading ? 'Carregando... ' : '') + (ichatState.url || ''); });
+  $$('.ic-back').forEach(b => { b.disabled = !ichatState.canGoBack; });
+  $$('.ic-robot').forEach(el => {
+    const cls = ichatState.robot ? 'on' : (ichatState.loading || !ichatState.started ? 'pending' : 'off');
+    el.className = 'chip ic-robot ' + cls;
+    el.innerHTML = '<i class="dot ' + cls + '"></i>' +
+      (ichatState.robot ? 'Robô pronto (painel no canto inferior esquerdo)' : (cls === 'pending' ? 'Carregando...' : 'Robô não carregou — clique em ⟳'));
+  });
+}
+
+async function renderIchat(container) {
+  container.appendChild(tpl('tpl-ichat'));
+  const root = $('.ichat-page');
+  const nav = action => () => window.javitech.ichat.navigate(action);
+  root.querySelector('.ic-back').addEventListener('click', nav('back'));
+  root.querySelector('.ic-reload').addEventListener('click', nav('reload'));
+  root.querySelector('.ic-home').addEventListener('click', nav('home'));
+  mountIchat($('#ichat-frame'));
+  ichatState = await window.javitech.ichat.state();
+  updateIchatBar();
+}
+
+window.javitech.on('ichat:nav', nav => {
+  ichatState = nav;
+  updateIchatBar();
 });
 
 // ============== WHATSAPP (modo de envio + conexão direta) ==============
