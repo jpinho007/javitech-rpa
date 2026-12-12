@@ -32,15 +32,12 @@ contextBridge.exposeInMainWorld('javitech', {
     preview: () => ipcRenderer.invoke('rpa:preview'),
     send: opts => ipcRenderer.invoke('rpa:send', opts),
     retryFailed: () => ipcRenderer.invoke('rpa:retry-failed'),
-    abort: () => ipcRenderer.invoke('rpa:abort'),
-    close: () => ipcRenderer.invoke('rpa:close')
+    abort: () => ipcRenderer.invoke('rpa:abort')
   },
   chatPreset: {
-    openBrowser: () => ipcRenderer.invoke('rpa:preset:open-browser'),
     send: (input) => ipcRenderer.invoke('rpa:preset:send', input),
     retryFailed: () => ipcRenderer.invoke('rpa:preset:retry-failed'),
-    abort: () => ipcRenderer.invoke('rpa:preset:abort'),
-    close: () => ipcRenderer.invoke('rpa:preset:close')
+    abort: () => ipcRenderer.invoke('rpa:preset:abort')
   },
   logistics: {
     show: bounds => ipcRenderer.invoke('logistics:show', bounds),
@@ -77,12 +74,9 @@ contextBridge.exposeInMainWorld('javitech', {
     const allowed = [
       'runner:state', 'runner:log',
       'runner:browsers-opened', 'runner:routes-found',
-      'runner:extract-progress', 'runner:extract-done',
-      'runner:preview-ready',
+      'runner:extract-progress', 'runner:preview-ready',
       'runner:send-progress', 'runner:send-done',
-      'runner:preset:state', 'runner:preset:log',
-      'runner:preset:browsers-opened',
-      'runner:preset:send-progress', 'runner:preset:send-done',
+      'runner:preset:log', 'runner:preset:send-progress', 'runner:preset:send-done',
       'updater:gate',
       'wa:status',
       'logistics:nav',

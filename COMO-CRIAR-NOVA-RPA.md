@@ -64,7 +64,7 @@ class MinhaNovaRunner extends EventEmitter {
 module.exports = { MinhaNovaRunner };
 ```
 
-Reaproveite o que estiver disponível em `src/`: `whatsapp.js` pra mandar mensagem, `history.js` pra registrar resultado, `config.js` pra ler/salvar configurações.
+Reaproveite o que estiver disponível em `src/`: `wa/sender.js` (`createSender({ log })`) pra mandar mensagem no WhatsApp, `send-batch.js` pro laço de envio com progresso/pausa/parar, `history.js` pra registrar resultado, `config.js` pra ler/salvar configurações. Se precisar de um site, use o padrão de `electron/embedded-view.js` (como `logistics.js` e `ichat.js`).
 
 ### 3) Adicione handlers IPC em `electron/main.js`
 
@@ -160,7 +160,7 @@ Veja `COMO-PUBLICAR.md`. Provavelmente é `npm run release minor` (porque adicio
 - **Cada RPA isolada.** Se a sua nova RPA quebrar, a "Enviar Prioridades" continua funcionando. Não compartilhe estado mutável entre runners.
 - **Use o `EventEmitter`.** Permite a UI mostrar progresso em tempo real sem polling.
 - **Reaproveite `history.js`.** Toda RPA deve gravar o resultado lá com `{ rpa: 'minha-nova-rpa', ... }`. A aba Histórico já filtra por RPA se você quiser.
-- **Reaproveite `config.js`.** Configurações da RPA nova ficam num bloco próprio no mesmo `config.json`. A tela de Configurações pode crescer com fieldsets adicionais.
+- **Reaproveite `config.js`.** Configurações da RPA nova ficam num bloco próprio: adicione os padrões em `defaults` de `src/config.js` e o nome do bloco em `SECTIONS`. O `config.json` do usuário só guarda o que ele mudou.
 - **Não bloqueie o IPC handler.** Se a RPA demora minutos, o `ipcMain.handle` retorna logo e o progresso vai por eventos.
 
 ---

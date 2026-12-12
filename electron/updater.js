@@ -14,7 +14,19 @@ const { app } = require('electron');
 
 const TIMEOUT_MS = 30000; // 30s pra verificacao terminar antes de mostrar erro
 
-function setupAutoUpdater(mainWindow, log) {
+// Mensagem curta em portugues (o detalhe tecnico vai so pro log).
+function friendlyError(err) {
+  const msg = String((err && err.message) || err || '');
+  if (/ENOTFOUND|EAI_AGAIN|ECONN|ETIMEDOUT|net::|socket|network|Tempo esgotado/i.test(msg)) {
+    return 'Sem conexão com a internet (ou o servidor de atualização não respondeu).';
+  }
+  return 'Não consegui verificar a atualização agora.';
+}
+
+// opts.canRestartNow(): false quando a pessoa ja liberou o app e esta usando
+// (ex.: no meio de um envio). Ai a atualizacao baixada so instala ao fechar.
+function setupAutoUpdater(mainWindow, log, opts) {
+  const canRestartNow = (opts && opts.canRestartNow) || (() => true);
   const send = (state, payload) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('updater:gate', { state, ...(payload || {}) });
@@ -36,7 +48,7 @@ function setupAutoUpdater(mainWindow, log) {
   function startTimeout() {
     clearTimeout(timeoutHandle);
     timeoutHandle = setTimeout(() => {
-      send('error', { message: 'Tempo esgotado verificando atualização' });
+      send('error', { message: friendlyError('Tempo esgotado') });
     }, TIMEOUT_MS);
   }
   function clearGuardTimeout() { clearTimeout(timeoutHandle); }
@@ -55,7 +67,8 @@ function setupAutoUpdater(mainWindow, log) {
 
   autoUpdater.on('error', (err) => {
     clearGuardTimeout();
-    send('error', { message: (err && err.message) || 'Erro desconhecido' });
+    log.warn('updater: erro:', err && err.message);
+    send('error', { message: friendlyError(err) });
   });
 
   autoUpdater.on('download-progress', (p) => {
@@ -63,6 +76,12 @@ function setupAutoUpdater(mainWindow, log) {
   });
 
   autoUpdater.on('update-downloaded', (info) => {
+    if (!canRestartNow()) {
+      // App em uso: nao reinicia no meio do trabalho. Instala quando fechar.
+      log.info('updater: v' + info.version + ' baixada; instala ao fechar o app');
+      autoUpdater.autoInstallOnAppQuit = true;
+      return;
+    }
     send('applying', { version: info.version });
     // Aguarda 2s pra mostrar a mensagem e chama quitAndInstall (silent=false,
     // forceRunAfter=true).
@@ -77,7 +96,7 @@ function setupAutoUpdater(mainWindow, log) {
     autoUpdater.checkForUpdates().catch(e => {
       log.warn('updater: erro ao checar:', e.message);
       clearGuardTimeout();
-      send('error', { message: e.message });
+      send('error', { message: friendlyError(e) });
     });
   }
 

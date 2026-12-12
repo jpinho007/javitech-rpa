@@ -26,8 +26,6 @@ jobs:
       - name: Run tests
         run: npm test
 
-      - name: Install Playwright Chromium (bundled)
-        run: npm run prepare-build
 
       - name: Build & publish
         env:

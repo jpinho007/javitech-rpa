@@ -2,7 +2,7 @@
 
 > Manual pro cliente final. Sem termo técnico.
 
-**O que precisa instalar:** **só** o `.exe` do Javitech RPA. Não precisa instalar Node.js, navegador, nem nada extra. O instalador já vem com tudo embutido (~280 MB).
+**O que precisa instalar:** **só** o `.exe` do Javitech RPA. Não precisa instalar Node.js, navegador, nem nada extra. O instalador já vem com tudo embutido.
 
 ---
 
@@ -32,20 +32,18 @@ E cria atalho na área de trabalho e no menu Iniciar.
 ## 3) Primeira execução
 
 1. Abra o **Javitech RPA** pelo atalho.
-2. Na tela inicial, clique em **"Enviar Prioridades"**.
-3. Clique em **"Abrir navegador e fazer login"**. Vai abrir uma janela do Chromium com duas abas:
-   - **Mercado Livre** — faça login com sua conta de operação.
-   - **WhatsApp Web** — escaneie o QR Code com o celular.
-4. Quando estiver logado nas duas abas, **volte pro Javitech** e clique em **"Já fiz login, prosseguir"**.
+2. No menu da esquerda, clique em **WhatsApp** → **Conectar** e escaneie o QR Code com o celular (WhatsApp → Dispositivos conectados → Conectar dispositivo).
+3. (Opcional) Em **Enviar Prioridades → Configurações**, salve o **Login do Logistics** (usuário e senha). O app preenche sozinho; a verificação em duas etapas continua com você.
+4. Clique em **Enviar Prioridades**. O Mercado Livre abre dentro do app: faça login na primeira vez.
 
-A partir daí o login fica salvo. Nas próximas vezes só clicar e seguir.
+A partir daí os logins ficam salvos. Nas próximas vezes o app já segue sozinho.
 
 ## 4) Configurações
 
 Antes de mandar a primeira mensagem, abra a aba **Configurações** e ajuste:
 
-- **Nome do contato fixo:** o contato no seu WhatsApp pra onde TODAS as mensagens serão enviadas (ex: `MEU OI`). Tem que ser o nome **exato** como aparece na sua agenda.
-- **Enviar direto para o motorista (opcional):** se ligar, em vez de mandar tudo pro contato fixo, o app procura um contato com o nome COMPLETO do motorista da rota e envia uma mensagem por motorista. Cada motorista precisa estar salvo na sua agenda do WhatsApp pelo nome exato.
+- **Nome do contato fixo:** pra onde TODAS as mensagens vão (ex: `MEU OI`). Use o número com DDD ou o nome **exato** de um contato ou grupo.
+- **Enviar direto para o motorista (opcional):** se ligar, cada motorista recebe a própria mensagem. O app usa o telefone cadastrado em **WhatsApp → Motoristas** ou, se não tiver, o contato do WhatsApp com o mesmo nome do Mercado Livre. Quem ficar sem telefone pode ser cadastrado na própria tela de conferência.
 
 Outras opções:
 
@@ -58,14 +56,13 @@ Outras opções:
 
 1. Abra o **Javitech RPA**.
 2. Clique em **Enviar Prioridades**.
-3. **Abrir navegador e fazer login** → **Já fiz login, prosseguir** (na primeira vez você precisa logar; nas próximas a sessão fica salva).
-4. Escolha o modo:
-   - **Todas:** envia pra todas as rotas, incluindo as já enviadas hoje.
-   - **Não enviadas:** pula as que já enviou hoje. **Reseta automático no virar do dia.**
-   - **Cancelar:** fecha o navegador e volta.
-5. **Confira o preview** das mensagens. Cada card mostra o motorista, o contato pra onde vai e o texto da mensagem.
-6. Clique em **Enviar mensagens**. Acompanhe a barra de progresso.
-7. Final: vê resumo "Enviadas X • Falhas Y".
+3. **Entrar:** com o Mercado Livre logado o app segue sozinho (senão, faça login ao lado e clique em **Continuar**).
+4. **Escolher:**
+   - **Só as não enviadas:** pula as que já receberam hoje. **Zera sozinho na virada do dia.**
+   - **Todas:** manda pra todas, mesmo as que já receberam hoje.
+5. **Conferir:** a tabela mostra motorista, destino e situação. Clique em **Ver mensagem** pra ler o texto; desmarque quem não deve receber.
+6. Clique em **Enviar**. Acompanhe a barra de progresso (dá pra trocar de tela, o envio continua).
+7. No final aparece o resumo. Se algo falhar, use **Reenviar falhas**.
 
 ## 6) Histórico
 
@@ -97,10 +94,10 @@ Pra abrir essa pasta direto, vá em **Configurações → Abrir pasta de dados**
 |---|---|
 | Windows mostra "Editor desconhecido" ao instalar | É normal sem certificado. Clique "Mais informações → Executar mesmo assim". |
 | App não abre depois de instalar | Veja o log em `%APPDATA%\Javitech RPA\javitech-rpa.log` e mande pra suporte. |
-| Antivírus apaga sessão de login | Adicione a pasta `%APPDATA%\Javitech RPA\.browser-profile` como exceção. |
-| WhatsApp pede QR Code toda vez | O `.browser-profile` foi apagado. Reinstale ou pode logar de novo. |
-| Não acha contato no WhatsApp (modo direto) | O contato precisa estar salvo com o **nome exato** do motorista, igual aparece no painel do ML. |
-| "Nao encontrei a caixa de busca do WhatsApp" | WA Web atualizou o layout. Aguarde a próxima versão do Javitech. |
+| Antivírus apaga sessão de login | Adicione a pasta `%APPDATA%\Javitech RPA` como exceção. |
+| WhatsApp pede QR Code toda vez | A pasta `.wa-auth` foi apagada ou o aparelho foi desvinculado no celular. Conecte de novo na tela WhatsApp. |
+| Motorista "Sem telefone" na conferência | Digite o telefone na própria linha e clique em **Cadastrar**, ou cadastre em **WhatsApp → Motoristas**. |
+| "O WhatsApp não está conectado" | Vá em **WhatsApp** no menu e clique em **Conectar**. |
 
 ---
 

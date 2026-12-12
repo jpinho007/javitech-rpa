@@ -1,9 +1,8 @@
 const EventEmitter = require('events');
 const config = require('../config');
-const browser = require('../browser');
 const history = require('../history');
 const { sendBatch } = require('../send-batch');
-const { getMode, createSender } = require('../wa/sender');
+const { createSender } = require('../wa/sender');
 const baileys = require('../wa/baileys-client');
 const { splitTargets, fillTemplate } = require('./template');
 
@@ -25,36 +24,6 @@ class PresetChatRunner extends EventEmitter {
     this.emit('log', { level: level || 'info', message });
   }
 
-  // No modo navegador abre o WhatsApp Web; na conexao direta so confere
-  // se esta conectado.
-  async openBrowser(profileDir) {
-    this.aborted = false;
-    this.setState('opening');
-    const mode = getMode();
-
-    if (mode === 'baileys') {
-      if (!baileys.isConnected()) {
-        this.setState('error');
-        throw new Error('A conexão direta do WhatsApp não está ativa. Abra a tela "WhatsApp" no menu e conecte.');
-      }
-      this.log('WhatsApp conectado (conexão direta).');
-      this.setState('login');
-      this.emit('browsers-opened', { mode });
-      return;
-    }
-
-    this.log(browser.isOpen() ? 'Navegador já estava aberto, reutilizando.' : 'Abrindo navegador...');
-    try {
-      await browser.openPage(profileDir, 'wa', config.whatsapp.url);
-    } catch (e) {
-      this.log('Erro ao abrir o navegador: ' + e.message, 'error');
-      this.setState('error');
-      throw e;
-    }
-    this.setState('login');
-    this.emit('browsers-opened', { mode });
-    this.log('Navegador aberto. Faça login no WhatsApp Web.');
-  }
 
   // Reenvia o mesmo texto so para os destinos que falharam no ultimo envio.
   async retryFailed() {
@@ -73,11 +42,10 @@ class PresetChatRunner extends EventEmitter {
     const failed = [];
     this.log(`Iniciando envio para ${list.length} contato(s)/grupo(s)...`);
 
-    const send = createSender({
-      mode: getMode(),
-      getPage: () => browser.getPage('wa'),
-      log: (m, l) => this.log(m, l)
-    });
+    if (!baileys.isConnected()) {
+      throw new Error('O WhatsApp não está conectado. Abra a tela "WhatsApp" no menu e conecte.');
+    }
+    const send = createSender({ log: (m, l) => this.log(m, l) });
 
     const result = await sendBatch(list, {
       shouldAbort: () => this.aborted,
@@ -92,7 +60,7 @@ class PresetChatRunner extends EventEmitter {
         if (status !== 'sending') {
           history.append({
             rpa: 'chat-preset',
-            routeId: `preset-${index}`,
+            routeId: '',
             driver: target,
             contact: target,
             status: status === 'success' ? 'success' : 'failed',
@@ -117,10 +85,6 @@ class PresetChatRunner extends EventEmitter {
     this.log('Abortando... (a mensagem em andamento termina antes de parar)', 'warn');
   }
 
-  async close() {
-    await browser.closePages(['wa']);
-    this.setState('idle');
-  }
 }
 
 module.exports = { PresetChatRunner };

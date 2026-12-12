@@ -1,10 +1,9 @@
 const EventEmitter = require('events');
 const config = require('./config');
-const browser = require('./browser');
 const { extractRoutesList, extractRouteDetail } = require('./scraper');
 const { buildMessage, countStops, fullNameTitleCase } = require('./message');
 const { sendBatch } = require('./send-batch');
-const { getMode, createSender } = require('./wa/sender');
+const { createSender } = require('./wa/sender');
 const baileys = require('./wa/baileys-client');
 const { resolveDriverPhone, mergeDrivers } = require('./wa/targets');
 const sentToday = require('./sent-today');
@@ -13,10 +12,9 @@ const history = require('./history');
 // Orquestrador da RPA "Enviar Prioridades".
 // Eventos emitidos:
 //   'log'              {level, message}
-//   'browsers-opened'  {mode} -> abas prontas pra login
+//   'browsers-opened'  {}      -> Mercado Livre pronto pra login
 //   'routes-found'     [{id, driver}]
 //   'extract-progress' {index, total, route}
-//   'extract-done'     [{id, driver, data, skip}]
 //   'preview-ready'    [{id, driver, contact, contactSource, message, sendDirect, missingPhone, missingReason}]
 //   'send-progress'    {index, total, route, status, error?}
 //   'send-done'        {ok, fail, total, aborted}
@@ -31,17 +29,11 @@ class PriorityRunner extends EventEmitter {
     this.state = 'idle';
     this.aborted = false;
     this.failed = [];      // itens que falharam no ultimo envio (pra "Reenviar falhas")
-    this.ml = null;        // pagina do ML: aba Logistics (embutida) ou navegador separado
+    this.ml = null;        // pagina do ML (aba Logistics, dentro do app)
     this.logistics = null; // fornecido pelo electron/main.js
-    this.offBrowserClose = browser.onClose(() => this.log('Navegador foi fechado.', 'warn'));
   }
 
-  // Aba do ML embutida no app ({ page() }). Sem ela (testes), usa o navegador.
   setLogistics(logistics) { this.logistics = logistics; }
-
-  useEmbeddedMl() {
-    return !!this.logistics && !config.__load().ml.useExternalBrowser;
-  }
 
   setState(s) {
     this.state = s;
@@ -64,38 +56,22 @@ class PriorityRunner extends EventEmitter {
     return this.ml;
   }
 
-  async openBrowser(profileDir) {
+  // Prepara o passo "Entrar": usa a aba Logistics e confere o WhatsApp.
+  async openBrowser() {
     this.aborted = false;
     this.setState('opening');
-    const mode = getMode();
-    const embedded = this.useEmbeddedMl();
-    try {
-      if (embedded) {
-        this.ml = this.logistics.page();
-        this.log('Mercado Livre aberto aqui no app (Logistics).');
-      }
-      if (!embedded || mode === 'web') {
-        this.log(browser.isOpen() ? 'Navegador já estava aberto, reutilizando.' : 'Abrindo navegador...');
-      }
-      if (!embedded) {
-        this.ml = await browser.openPage(profileDir, 'ml', config.ml.monitoringUrl);
-      }
-      if (mode === 'web') {
-        await browser.openPage(profileDir, 'wa', config.whatsapp.url);
-        this.log('Faça login no WhatsApp Web, no navegador que abriu.');
-      } else {
-        this.log(baileys.isConnected()
-          ? 'WhatsApp: conexão direta ativa.'
-          : 'Atenção: a conexão direta do WhatsApp não está ativa. Conecte na tela "WhatsApp" antes de enviar.',
-        baileys.isConnected() ? 'info' : 'warn');
-      }
-    } catch (e) {
-      this.log('Erro ao abrir: ' + e.message, 'error');
+    if (!this.logistics) {
       this.setState('error');
-      throw e;
+      throw new Error('A aba do Mercado Livre (Logistics) não está disponível.');
     }
+    this.ml = this.logistics.page();
+    this.log('Mercado Livre aberto aqui no app (Logistics).');
+    this.log(baileys.isConnected()
+      ? 'WhatsApp conectado.'
+      : 'Atenção: o WhatsApp não está conectado. Conecte na tela "WhatsApp" antes de enviar.',
+    baileys.isConnected() ? 'info' : 'warn');
     this.setState('login');
-    this.emit('browsers-opened', { mode, embedded });
+    this.emit('browsers-opened', {});
   }
 
   /**
@@ -156,7 +132,6 @@ class PriorityRunner extends EventEmitter {
         this.results.push({ id: r.id, driver: r.driver || `Rota ${r.id}`, data: null, skip: true, error: e.message });
       }
     }
-    this.emit('extract-done', this.results);
     return this.results;
   }
 
@@ -167,7 +142,6 @@ class PriorityRunner extends EventEmitter {
   buildPreview() {
     this.setState('previewing');
     const cfg = config.__load();
-    const mode = getMode(cfg);
     const sendDirect = !!cfg.whatsapp.sendDirectToDriver;
     const fixedContact = cfg.whatsapp.contactName;
 
@@ -186,9 +160,9 @@ class PriorityRunner extends EventEmitter {
       let missingReason = null;
       if (!sendDirect) {
         contact = fixedContact;
-      } else if (mode === 'baileys') {
-        // Conexao direta: telefone do cadastro do app ou, se nao tiver,
-        // do contato salvo no WhatsApp com o mesmo nome do motorista.
+      } else {
+        // Telefone do cadastro do app ou, se nao tiver, do contato salvo
+        // no WhatsApp com o mesmo nome do motorista.
         const res = resolveDriverPhone(cfg.whatsapp.driverPhones, contacts(), r.driver);
         contact = res.phone;
         contactSource = res.source || null;
@@ -197,9 +171,6 @@ class PriorityRunner extends EventEmitter {
           autoAdded.push({ name: fullNameTitleCase(r.driver), phone: res.phone });
           contactSource = 'contatos-novo';
         }
-      } else {
-        // WhatsApp Web: busca pelo nome COMPLETO do motorista (titulizado).
-        contact = fullNameTitleCase(r.driver);
       }
       this.toSend.push({
         id: r.id,
@@ -225,15 +196,14 @@ class PriorityRunner extends EventEmitter {
     return this.toSend;
   }
 
-  // "Reenviar falhas": manda de novo so o que falhou no ultimo envio. Na
-  // conexao direta, procura o telefone outra vez - o usuario pode ter
-  // cadastrado o motorista depois da falha.
+  // "Reenviar falhas": manda de novo so o que falhou no ultimo envio,
+  // procurando o telefone outra vez - o usuario pode ter cadastrado o
+  // motorista depois da falha.
   async retryFailed() {
     if (this.failed.length === 0) return { ok: 0, fail: 0, total: 0, aborted: false };
     const cfg = config.__load();
-    const refresh = getMode(cfg) === 'baileys';
     this.toSend = this.failed.map(r => {
-      if (!refresh || !r.sendDirect) return r;
+      if (!r.sendDirect) return r;
       const res = resolveDriverPhone(cfg.whatsapp.driverPhones, this.getContacts(), r.driver);
       return res.phone
         ? { ...r, contact: res.phone, contactSource: res.source, missingPhone: false, missingReason: null }
@@ -250,11 +220,7 @@ class PriorityRunner extends EventEmitter {
     this.aborted = false;
     this.setState('sending');
     const failed = [];
-    const send = createSender({
-      mode: getMode(),
-      getPage: () => browser.getPage('wa'),
-      log: (m, l) => this.log(m, l)
-    });
+    const send = createSender({ log: (m, l) => this.log(m, l) });
 
     const result = await sendBatch(this.toSend, {
       shouldAbort: () => this.aborted,
@@ -292,12 +258,6 @@ class PriorityRunner extends EventEmitter {
     this.log('Abortando... (a mensagem em andamento termina antes de parar)', 'warn');
   }
 
-  async close() {
-    this.offBrowserClose();
-    this.ml = null;
-    // A aba Logistics continua viva (login salvo); so o navegador externo fecha.
-    await browser.closePages(['ml', 'wa']);
-  }
 }
 
 function createPriorityRunner() {

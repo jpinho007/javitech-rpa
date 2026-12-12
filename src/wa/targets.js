@@ -37,29 +37,6 @@ function normalizeName(name) {
     .toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
-// Le o texto "Nome do motorista; telefone" (um por linha). Aceita ";", "="
-// ou TAB como separador. Linhas vazias e comecando com # sao ignoradas.
-function parseDriverPhones(text) {
-  const entries = [];
-  const errors = [];
-  const lines = String(text || '').split(/\r?\n/);
-  lines.forEach((line, i) => {
-    const t = line.trim();
-    if (!t || t.startsWith('#')) return;
-    const m = t.match(/^(.+?)\s*[;=\t]\s*([^;=\t]+)$/);
-    if (!m) { errors.push(`Linha ${i + 1}: use "Nome; telefone"`); return; }
-    const name = m[1].trim();
-    const phone = normalizePhone(m[2]);
-    if (!phone) { errors.push(`Linha ${i + 1}: telefone inválido "${m[2].trim()}"`); return; }
-    entries.push({ name, phone });
-  });
-  return { entries, errors };
-}
-
-function formatDriverPhones(entries) {
-  return (entries || []).map(e => `${e.name}; ${e.phone}`).join('\n');
-}
-
 function findDriverPhone(entries, driverName) {
   const target = normalizeName(driverName);
   if (!target) return null;
@@ -123,7 +100,5 @@ module.exports = {
   normalizePhone,
   parseTarget,
   normalizeName,
-  parseDriverPhones,
-  formatDriverPhones,
   findDriverPhone
 };

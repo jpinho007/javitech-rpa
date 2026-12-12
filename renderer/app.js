@@ -27,6 +27,8 @@ let prioridadeBound = false;
 let presetStep = null;
 let presetBound = false;
 let presetOkCount = 0, presetFailCount = 0;
+let presetRunning = false;       // envio de Mensagens Prontas em andamento
+let presetDraft = null;          // formulario de Mensagens Prontas (sobrevive a troca de tela)
 
 // ============== ROUTER ==============
 function parseHash() {
@@ -92,8 +94,8 @@ async function renderSidebar() {
   for (const rpa of RPAS_CACHE) {
     const a = document.createElement('a');
     a.dataset.rpaId = rpa.id;
-    a.href = rpa.enabled ? `#/rpa/${rpa.id}` : '#';
-    a.title = rpa.title;
+    a.title = rpa.enabled ? rpa.title : rpa.title + ' (em breve)';
+    if (rpa.enabled) a.href = `#/rpa/${rpa.id}`;
     a.innerHTML = `<span class="ico">${iconSvg(RPA_ICON[rpa.id] || 'bolt')}</span><span class="lbl">${escapeHtml(rpa.title)}</span>`;
     if (!rpa.enabled) a.classList.add('disabled');
     nav.appendChild(a);
@@ -166,6 +168,7 @@ async function renderRpaPage(rpaId, subtab) {
     // Executar (iChat + robo) e Configuracoes; o relatorio fica no painel do robo.
     const hist = $('.subtab[data-subtab="historico"]');
     if (hist) hist.style.display = 'none';
+    if (subtab === 'historico') { go('/rpa/insucessos-ichat'); return; }
     if (subtab === 'configuracoes') return renderIchatConfig(content);
     return renderIchat(content);
   }
@@ -192,29 +195,25 @@ const STEP_INDEX = { login: 0, modo: 1, extract: 2, preview: 3, progress: 4, don
 const WIDE_STEPS = new Set(['preview', 'progress', 'done']);
 
 let runnerState = 'idle';      // ultimo 'runner:state' do main
-let runCfg = null;             // config lida ao abrir a tela
 let runOpened = false;         // runner ja ligado a aba do ML
 let loginBusy = false;
 let loginAutoStarted = false;
 let previewSel = null;         // Set de ids marcados no "Conferir"
 let runData = { items: [], status: {}, summary: null }; // envio atual
 
-function isEmbeddedMl() { return !(runCfg && runCfg.ml && runCfg.ml.useExternalBrowser); }
-function isDirectWa() { return waState.mode === 'baileys'; }
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
 async function renderPrioridadesExecutar(container) {
   container.appendChild(tpl('tpl-prioridades-executar'));
   bindLogisticsBar($('#run-ml'));
-  [runCfg, mlState] = await Promise.all([
-    window.javitech.settings.get(),
-    window.javitech.logistics.state()
-  ]);
+  const ml = await window.javitech.logistics.state();
   if (!$('#run')) return; // usuario ja saiu da tela
+  mlState = { ...mlState, ...ml };
   updateLogisticsBars();
   updateRunStatus();
   // Voltando pra tela no meio de um processo: retoma de onde estava.
   if (runnerState === 'sending') showStep('progress');
+  else if (runnerState === 'done' && runData.summary) showStep('done');
   else if (runnerState === 'extracting') showStep('extract');
   else if (runnerState === 'previewing' && window.__previewList) showStep('preview');
   else showStep('login');
@@ -226,10 +225,8 @@ function showStep(step) {
   const container = $('#prioridade-step');
   if (!run || !container) return;
 
-  const noMl = !isEmbeddedMl();
-  run.classList.toggle('no-ml', noMl);
   run.classList.toggle('wide', WIDE_STEPS.has(step));
-  if (noMl || WIDE_STEPS.has(step)) unmountLogistics();
+  if (WIDE_STEPS.has(step)) unmountLogistics();
   else mountLogistics($('#run-ml-frame'));
 
   const idx = STEP_INDEX[step];
@@ -249,18 +246,12 @@ function showStep(step) {
 
 // ----- Status (chips no topo + checklist do passo Entrar) -----
 function mlStatusInfo() {
-  if (!isEmbeddedMl()) {
-    return { cls: 'pending', text: 'navegador separado', detail: 'Faça login no navegador que abriu e clique em Continuar.' };
-  }
   if (mlState.loggedIn) return { cls: 'on', text: 'logado', detail: 'Painel de envios aberto ao lado.' };
   if (!mlState.started || mlState.loading) return { cls: 'pending', text: 'carregando...', detail: 'Abrindo o Mercado Livre ao lado...' };
   return { cls: 'off', text: 'faça login', detail: '← Faça login no Mercado Livre ao lado. Só precisa na primeira vez.' };
 }
 
 function waStatusInfo() {
-  if (!isDirectWa()) {
-    return { cls: 'pending', text: 'modo navegador', detail: 'Abre num navegador separado. Escaneie o QR Code se pedir.' };
-  }
   const s = waState.status;
   if (s === 'open') return { cls: 'on', text: 'conectado', detail: 'Conexão direta ativa.' };
   if (s === 'qr') return { cls: 'pending', text: 'ler QR Code', detail: 'No celular: WhatsApp → Dispositivos conectados → Conectar dispositivo, e aponte para o QR abaixo.' };
@@ -287,15 +278,15 @@ function updateRunStatus() {
     $('#chk-wa').className = wa.cls;
     $('#chk-wa-text').textContent = wa.detail;
     const qr = $('#login-qr');
-    const showQr = isDirectWa() && waState.status === 'qr' && waState.qr;
+    const showQr = waState.status === 'qr' && waState.qr;
     qr.classList.toggle('hidden', !showQr);
     if (showQr) qr.querySelector('img').src = waState.qr;
     $('#btn-wa-connect-inline').classList.toggle('hidden',
-      !isDirectWa() || !['disconnected', 'logged-out'].includes(waState.status));
-    $('#btn-login-done').disabled = loginBusy || (isEmbeddedMl() && !mlState.loggedIn);
+      !['disconnected', 'logged-out'].includes(waState.status));
+    $('#btn-login-done').disabled = loginBusy || !mlState.loggedIn;
 
     // Logado no ML (pagina ja carregada): segue sozinho.
-    if (isEmbeddedMl() && runOpened && mlState.loggedIn && !mlState.loading && !loginAutoStarted && !loginBusy) {
+    if (runOpened && mlState.loggedIn && !mlState.loading && !loginAutoStarted && !loginBusy) {
       loginAutoStarted = true;
       continueAfterLogin(true);
     }
@@ -317,7 +308,7 @@ function initLoginStep() {
     finally { const b = $('#btn-wa-connect-inline'); if (b) b.disabled = false; }
   });
   updateRunStatus();
-  // Liga o robo a aba do ML (e abre o WhatsApp Web, se for o modo navegador).
+  // Liga o robo a aba do Mercado Livre aqui dentro do app.
   window.javitech.prioridade.openBrowsers()
     .then(() => { runOpened = true; updateRunStatus(); })
     .catch(e => appendLog(logEl, 'Erro ao abrir: ' + cleanIpcError(e), 'error'));
@@ -466,7 +457,7 @@ function initPreviewStep() {
     runData = { items: previewItems().filter(m => idSet.has(String(m.id))), status: {}, summary: null };
     showStep('progress');
     try { await window.javitech.prioridade.send({ ids }); }
-    catch (e) { console.error(e); }
+    catch (e) { showSendError(e); }
   });
   renderPreviewRows();
   updatePreviewBanner();
@@ -476,7 +467,6 @@ function renderPreviewRows() {
   const tbody = $('#preview-rows');
   if (!tbody) return;
   const items = previewItems();
-  const canRegister = isDirectWa();
   tbody.innerHTML = '';
 
   if (items.length === 0) {
@@ -497,10 +487,9 @@ function renderPreviewRows() {
 
     const sit = tr.querySelector('.c-sit');
     if (!m.missingPhone) {
-      const label = !m.sendDirect ? 'Contato fixo'
-        : (SOURCE_LABEL[m.contactSource] || (isDirectWa() ? '' : 'Busca pelo nome no WhatsApp Web'));
+      const label = !m.sendDirect ? 'Contato fixo' : (SOURCE_LABEL[m.contactSource] || '');
       sit.innerHTML = `<span class="src ${m.contactSource === 'contatos-novo' ? 'new' : ''}">${escapeHtml(label)}</span>`;
-    } else if (canRegister && m.sendDirect) {
+    } else if (m.sendDirect) {
       sit.innerHTML = `
         <div class="warn-text small">Sem telefone</div>
         <form class="reg-form">
@@ -562,7 +551,7 @@ function updatePreviewSummary() {
 function updatePreviewBanner() {
   const banner = $('#preview-banner');
   if (!banner) return;
-  const needConn = isDirectWa() && waState.status !== 'open';
+  const needConn = waState.status !== 'open';
   banner.classList.toggle('hidden', !needConn);
   if (!needConn) { banner.innerHTML = ''; return; }
   const info = waStatusInfo();
@@ -589,8 +578,8 @@ async function registerFromPreview(m, input, btn, errEl) {
     const res = await window.javitech.whatsapp.addDriver({
       name: titleName(m.driver),
       phone: input.value,
-      // So salva na agenda do celular se a conexao direta estiver ativa.
-      saveToWhatsapp: isDirectWa() && waState.status === 'open'
+      // So salva na agenda do celular se o WhatsApp estiver conectado.
+      saveToWhatsapp: waState.status === 'open'
     });
     window.__previewList = await window.javitech.prioridade.preview();
     previewSel.add(String(m.id));
@@ -629,7 +618,8 @@ function initProgressStep() {
   abort.addEventListener('click', async () => {
     abort.disabled = true;
     abort.textContent = 'Parando...';
-    await window.javitech.prioridade.abort();
+    try { await window.javitech.prioridade.abort(); }
+    catch (_) { abort.disabled = false; abort.textContent = 'Parar envio'; }
   });
   updateSendCounters();
   if (runData.summary) finishSendView();
@@ -657,7 +647,7 @@ function finishSendView() {
   $('#btn-go-history').classList.remove('hidden');
   $('#btn-new-run').classList.remove('hidden');
   $('#btn-go-history').onclick = () => go('/rpa/enviar-prioridades/historico');
-  $('#btn-new-run').onclick = () => showStep('login');
+  $('#btn-new-run').onclick = () => { resetRunData(); showStep('login'); };
   const retry = $('#btn-retry-failed');
   const failedItems = runData.items.filter(m => (runData.status[String(m.id)] || {}).status === 'failed');
   if (s.fail > 0) {
@@ -667,10 +657,24 @@ function finishSendView() {
       runData = { items: failedItems, status: {}, summary: null };
       showStep('progress');
       try { await window.javitech.prioridade.retryFailed(); }
-      catch (e) { console.error(e); }
+      catch (e) { showSendError(e); }
     };
   }
   $$('#stepper li').forEach(li => { li.classList.add('done'); li.classList.remove('current'); });
+}
+
+function resetRunData() { runData = { items: [], status: {}, summary: null }; }
+
+// O envio nem comecou (ex.: WhatsApp desconectado): mostra o motivo e deixa voltar.
+function showSendError(e) {
+  if (!$('#send-title')) return;
+  $('#send-title').textContent = 'Não foi possível enviar';
+  $('#send-sub').innerHTML = `<span class="error-text">${escapeHtml(cleanIpcError(e))}</span>`;
+  $('#btn-abort').classList.add('hidden');
+  const back = $('#btn-new-run');
+  back.textContent = 'Voltar para conferir';
+  back.classList.remove('hidden');
+  back.onclick = () => showStep(window.__previewList ? 'preview' : 'login');
 }
 
 function bindPrioridadeEvents() {
@@ -682,8 +686,10 @@ function bindPrioridadeEvents() {
   window.javitech.on('runner:browsers-opened', () => { runOpened = true; updateRunStatus(); });
 
   window.javitech.on('runner:log', e => {
-    const target = $('#login-log') || $('#extract-log');
-    if (target) appendLog(target, e.message, e.level);
+    const target = $('#login-log') || $('#extract-log') || $('#modo-log');
+    if (!target) return;
+    target.classList.remove('hidden');
+    appendLog(target, e.message, e.level);
   });
 
   window.javitech.on('runner:routes-found', list => { window.__routesFound = list; });
@@ -724,39 +730,49 @@ async function renderPrioridadesConfig(container) {
   container.appendChild(tpl('tpl-prioridades-configuracoes'));
   const cfg = await window.javitech.settings.get();
   const f = $('#settings-form');
+  if (!f) return; // usuario ja saiu da tela
   f.contactName.value = cfg.whatsapp.contactName || '';
   f.sendDirectToDriver.checked = !!cfg.whatsapp.sendDirectToDriver;
-  f.useExternalBrowser.checked = !!cfg.ml.useExternalBrowser;
   f.residentialPackageThreshold.value = cfg.residentialPackageThreshold;
   f.residentialAnnotationThreshold.value = cfg.residentialAnnotationThreshold;
   f.delayBetweenMessagesMs.value = cfg.delayBetweenMessagesMs;
   f.historyRetentionDays.value = cfg.historyRetentionDays;
 
-  if (cfg.whatsapp.mode === 'baileys') {
-    $('#contact-mode-hint').textContent =
-      'Conexão direta: informe o número (ex: 61999998888) ou o nome exato de um contato ou grupo do WhatsApp.';
-    $('#direct-mode-hint').textContent =
-      'Envia para o telefone de cada motorista: o cadastrado na tela WhatsApp → Motoristas ou, se não tiver, o contato do WhatsApp com o mesmo nome.';
-  }
+  // Campo vazio/invalido volta ao padrao; 0 e um valor valido (ex.: sem intervalo).
+  const num = (input, def, min, max) => {
+    const n = parseInt(input.value, 10);
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def;
+  };
 
   f.addEventListener('submit', async (ev) => {
     ev.preventDefault();
+    const status = $('#settings-status');
+    const btn = f.querySelector('button[type=submit]');
     const partial = {
       whatsapp: {
         contactName: f.contactName.value.trim(),
         sendDirectToDriver: f.sendDirectToDriver.checked
       },
-      ml: { useExternalBrowser: f.useExternalBrowser.checked },
-      residentialPackageThreshold: parseInt(f.residentialPackageThreshold.value, 10) || 5,
-      residentialAnnotationThreshold: parseInt(f.residentialAnnotationThreshold.value, 10) || 20,
-      delayBetweenMessagesMs: parseInt(f.delayBetweenMessagesMs.value, 10) || 3000,
-      historyRetentionDays: parseInt(f.historyRetentionDays.value, 10) || 30
+      residentialPackageThreshold: num(f.residentialPackageThreshold, 5, 1, 50),
+      residentialAnnotationThreshold: num(f.residentialAnnotationThreshold, 20, 1, 200),
+      delayBetweenMessagesMs: num(f.delayBetweenMessagesMs, 3000, 0, 60000),
+      historyRetentionDays: num(f.historyRetentionDays, 30, 1, 90)
     };
-    await window.javitech.settings.save(partial);
-    const status = $('#settings-status');
-    status.textContent = '✓ Configurações salvas.';
-    status.className = 'status ok';
-    setTimeout(() => { status.textContent = ''; }, 3000);
+    btn.disabled = true;
+    try {
+      const saved = await window.javitech.settings.save(partial);
+      if (saved) {
+        f.residentialPackageThreshold.value = saved.residentialPackageThreshold;
+        f.residentialAnnotationThreshold.value = saved.residentialAnnotationThreshold;
+        f.delayBetweenMessagesMs.value = saved.delayBetweenMessagesMs;
+        f.historyRetentionDays.value = saved.historyRetentionDays;
+      }
+      setStatus(status, '✓ Configurações salvas.', 'ok');
+    } catch (e) {
+      setStatus(status, '❌ ' + cleanIpcError(e), 'err');
+    } finally {
+      btn.disabled = false;
+    }
   });
 
   $('#btn-open-userdata').addEventListener('click', () =>
@@ -788,35 +804,53 @@ async function initMlCredentials(f) {
       $('#btn-ml-cred-save').disabled = true;
     }
   };
-  paint(await window.javitech.logistics.credInfo());
+  const info = await window.javitech.logistics.credInfo();
+  if (!document.body.contains(f)) return;
+  paint(info);
 
   // Enter num desses campos salva o login (e nao o formulario inteiro).
   [f.mlUser, f.mlPass].forEach(i => i.addEventListener('keydown', ev => {
     if (ev.key === 'Enter') { ev.preventDefault(); $('#btn-ml-cred-save').click(); }
   }));
 
-  $('#btn-ml-cred-save').addEventListener('click', async () => {
+  const btnSave = $('#btn-ml-cred-save');
+  btnSave.addEventListener('click', async () => {
+    btnSave.disabled = true;
     try {
       paint(await window.javitech.logistics.credSave(f.mlUser.value.trim(), f.mlPass.value));
       say('✓ Login salvo.', true);
     } catch (e) {
-      say(String(e && e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), false);
+      say(cleanIpcError(e), false);
+    } finally {
+      btnSave.disabled = false;
     }
   });
   $('#btn-ml-cred-clear').addEventListener('click', async () => {
-    paint(await window.javitech.logistics.credClear());
-    say('Login apagado.', true);
+    const ok = await window.javitech.dialog.confirm({
+      title: 'Esquecer login',
+      message: 'Apagar o usuário e a senha do Logistics salvos neste computador?',
+      buttons: ['Cancelar', 'Apagar']
+    });
+    if (ok !== 1) return;
+    try {
+      paint(await window.javitech.logistics.credClear());
+      say('Login apagado.', true);
+    } catch (e) {
+      say(cleanIpcError(e), false);
+    }
   });
 }
 
 // ============== ENVIAR PRIORIDADES - HISTÓRICO ==============
 async function renderPrioridadesHistorico(container) {
   container.appendChild(tpl('tpl-prioridades-historico'));
-  const cfg = await window.javitech.settings.get();
-  $('#hist-retention').textContent = cfg.historyRetentionDays;
-
-  const { all, buckets } = await window.javitech.history.load('enviar-prioridades');
+  const [cfg, { all, buckets }] = await Promise.all([
+    window.javitech.settings.get(),
+    window.javitech.history.load('enviar-prioridades')
+  ]);
   const target = $('#historico-buckets');
+  if (!target) return; // usuario ja saiu da tela
+  $('#hist-retention').textContent = cfg.historyRetentionDays;
 
   if (all.length === 0) {
     target.innerHTML = '<div class="card muted">Sem registros ainda.</div>';
@@ -825,7 +859,7 @@ async function renderPrioridadesHistorico(container) {
     renderBucket(target, 'Ontem', buckets.ontem);
     renderBucket(target, 'Esta semana', buckets.semana);
     renderBucket(target, 'Este mês', buckets.mes);
-    if (buckets.antigos.length) renderBucket(target, 'Mais antigos', buckets.antigos);
+    if (buckets.antigos && buckets.antigos.length) renderBucket(target, 'Mais antigos', buckets.antigos);
   }
 
   $('#btn-clear-history').addEventListener('click', async () => {
@@ -852,11 +886,15 @@ function renderBucket(target, label, entries) {
     const t = new Date(e.sentAt);
     const time = t.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     const date = t.toLocaleDateString('pt-BR');
+    const ok = e.status === 'success';
+    // Mensagens Prontas gravam o destino nos dois campos: nao repete.
+    const dest = e.contact && e.contact !== e.driver ? '→ ' + fmtDest(e) : '';
+    const meta = [dest, e.routeId ? 'rota ' + e.routeId : ''].filter(Boolean).join(' · ');
     row.innerHTML = `
-      <div class="time">${date} ${time}</div>
+      <div class="time">${date}<br>${time}</div>
       <div class="driver">${escapeHtml(e.driver || '—')}</div>
-      <div class="contact">→ ${escapeHtml(e.contact || '—')} (rota ${escapeHtml(e.routeId)})</div>
-      <div class="status ${e.status}">${e.status === 'success' ? '✓' : '✗'} ${e.status}</div>
+      <div class="contact">${escapeHtml(meta)}${!ok && e.error ? `<div class="error-text">${escapeHtml(e.error)}</div>` : ''}</div>
+      <div class="status ${ok ? 'success' : 'failed'}">${ok ? '✓ Enviado' : '✗ Falhou'}</div>
     `;
     div.appendChild(row);
   }
@@ -935,9 +973,10 @@ bootGateInit();
 // ============== CHAT DE PRESET - EXECUTAR ==============
 function renderPresetExecutar(container) {
   container.appendChild(tpl('tpl-chat-preset-executar'));
-  presetStep = 'login';
   bindPresetEvents();
-  showPresetStep('login');
+  if (presetRunning) showPresetStep('progress');
+  else if (presetStep === 'done' && window.__presetSendSummary) showPresetStep('done');
+  else showPresetStep('form');
 }
 
 function showPresetStep(step) {
@@ -946,52 +985,40 @@ function showPresetStep(step) {
   if (!container) return;
   container.innerHTML = '';
   const map = {
-    login: 'tpl-preset-step-login',
     form: 'tpl-preset-step-form',
     progress: 'tpl-preset-step-progress',
     done: 'tpl-preset-step-done'
   };
   container.appendChild(tpl(map[step]));
-  if (step === 'login') initPresetLoginStep();
   if (step === 'form') initPresetFormStep();
   if (step === 'progress') initPresetProgressStep();
   if (step === 'done') initPresetDoneStep();
 }
 
-function initPresetLoginStep() {
-  const btnOpen = $('#btn-preset-open-browser');
-  const btnDone = $('#btn-preset-login-done');
-  const logEl = $('#preset-login-log');
-  let mode = 'web';
-  const idleLabel = () => mode === 'baileys' ? 'Prosseguir' : 'Abrir navegador e conectar';
-
-  getWaMode().then(m => {
-    mode = m;
-    const direct = mode === 'baileys';
-    $('#preset-login-web')?.classList.toggle('hidden', direct);
-    $('#preset-login-direct')?.classList.toggle('hidden', !direct);
-    if (!btnOpen.disabled) btnOpen.textContent = idleLabel();
-    appendLog(logEl, direct ? 'Conexão direta selecionada.' : 'Aguardando você conectar ao WhatsApp Web.');
-  });
-
-  btnOpen.addEventListener('click', async () => {
-    btnOpen.disabled = true;
-    btnOpen.textContent = mode === 'baileys' ? 'Conferindo...' : 'Abrindo...';
-    if (mode !== 'baileys') appendLog(logEl, 'Abrindo navegador e carregando WhatsApp Web...');
-    try {
-      await window.javitech.chatPreset.openBrowser();
-      // Conexao direta nao tem login manual: vai direto pro formulario.
-      if (mode === 'baileys') showPresetStep('form');
-    } catch (e) {
-      appendLog(logEl, 'Erro: ' + cleanIpcError(e), 'error');
-      btnOpen.disabled = false;
-      btnOpen.textContent = idleLabel();
-    }
-  });
-
-  btnDone.addEventListener('click', () => {
-    showPresetStep('form');
-  });
+// Aviso de WhatsApp desconectado no topo do formulario (com QR / Conectar).
+function updatePresetBanner() {
+  const banner = $('#preset-wa-banner');
+  if (!banner) return;
+  const connected = waState.status === 'open';
+  const send = $('#btn-preset-send');
+  if (send) send.disabled = !connected;
+  banner.classList.toggle('hidden', connected);
+  if (connected) { banner.innerHTML = ''; return; }
+  const info = waStatusInfo();
+  const showQr = waState.status === 'qr' && waState.qr;
+  const canConnect = ['disconnected', 'logged-out'].includes(waState.status);
+  banner.innerHTML = `
+    <div class="grow"><strong>WhatsApp ${escapeHtml(info.text)}.</strong> <span class="small">${escapeHtml(canConnect ? 'Conecte para poder enviar.' : info.detail)}</span></div>
+    ${showQr ? `<div class="qr-box qr-sm"><img src="${waState.qr}" alt="QR Code do WhatsApp" /></div>` : ''}
+    ${canConnect ? '<button type="button" class="primary sm" id="btn-preset-connect">Conectar</button>' : ''}`;
+  const btn = $('#btn-preset-connect');
+  if (btn) {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try { await window.javitech.whatsapp.connect(); }
+      catch (e) { btn.disabled = false; btn.textContent = 'Tentar de novo'; }
+    });
+  }
 }
 
 async function initPresetFormStep() {
@@ -1000,16 +1027,16 @@ async function initPresetFormStep() {
   const inputTargets = $('#preset-input-targets');
   const inputMessage = $('#preset-input-message');
   const previewEl = $('#preset-message-preview');
+  const statusEl = $('#preset-form-status');
+  updatePresetBanner();
 
   const cfg = await window.javitech.settings.get();
+  if (!document.body.contains(selectTemplate)) return; // usuario ja saiu da tela
   const presets = (cfg.presetChat && cfg.presetChat.presets) || [];
-  if (cfg.whatsapp.mode === 'baileys') {
-    $('#preset-targets-hint').textContent =
-      'Conexão direta: use o número (ex: 61999998888) ou o nome exato do contato ou grupo.';
-  }
+  $('#preset-no-templates').classList.toggle('hidden', presets.length > 0);
 
   // Popula o select com os templates cadastrados
-  selectTemplate.innerHTML = '<option value="">-- Selecione um modelo --</option>';
+  selectTemplate.innerHTML = '<option value="">— Escolha um modelo (opcional) —</option>';
   presets.forEach(p => {
     const opt = document.createElement('option');
     opt.value = p.id;
@@ -1038,13 +1065,38 @@ async function initPresetFormStep() {
     updatePreview();
   });
 
+  // Guarda o que foi digitado: voltar para esta tela nao perde o rascunho.
+  const saveDraft = () => {
+    presetDraft = {
+      templateId: selectTemplate.value,
+      name: inputName.value,
+      targets: inputTargets.value,
+      message: inputMessage.value
+    };
+  };
+  if (presetDraft) {
+    if (presets.some(p => p.id === presetDraft.templateId)) selectTemplate.value = presetDraft.templateId;
+    inputName.value = presetDraft.name;
+    inputTargets.value = presetDraft.targets;
+    inputMessage.value = presetDraft.message;
+  }
+
+  [selectTemplate, inputName, inputTargets, inputMessage].forEach(el => {
+    el.addEventListener('input', saveDraft);
+    el.addEventListener('change', saveDraft);
+  });
   inputName.addEventListener('input', updatePreview);
   inputMessage.addEventListener('input', updatePreview);
   updatePreview();
 
-  $('#btn-preset-back-login').addEventListener('click', async () => {
-    await window.javitech.chatPreset.close();
-    showPresetStep('login');
+  $('#btn-preset-clear').addEventListener('click', () => {
+    presetDraft = null;
+    selectTemplate.value = '';
+    inputName.value = '';
+    inputTargets.value = '';
+    inputMessage.value = '';
+    updatePreview();
+    statusEl.textContent = '';
   });
 
   $('#btn-preset-send').addEventListener('click', async () => {
@@ -1054,54 +1106,72 @@ async function initPresetFormStep() {
     const message = inputMessage.value;
 
     if (targets.length === 0) {
-      alert('Por favor, informe ao menos um contato ou grupo de destino.');
+      setStatus(statusEl, 'Informe ao menos um contato ou grupo de destino.', 'err');
+      inputTargets.focus();
       return;
     }
     if (!message.trim()) {
-      alert('Por favor, selecione ou digite uma mensagem para enviar.');
+      setStatus(statusEl, 'Escolha uma mensagem pronta ou digite o texto.', 'err');
+      inputMessage.focus();
       return;
     }
 
-    showPresetStep('progress');
+    saveDraft();
     presetOkCount = 0;
     presetFailCount = 0;
+    presetRunning = true;
+    showPresetStep('progress');
     try {
       await window.javitech.chatPreset.send({ targets, name, message });
     } catch (e) {
-      console.error(e);
+      presetRunning = false;
+      showPresetStep('form');
+      const st = $('#preset-form-status');
+      if (st) setStatus(st, '❌ ' + cleanIpcError(e), 'err');
     }
   });
 }
 
 function initPresetProgressStep() {
-  $('#btn-preset-abort').addEventListener('click', async () => {
-    await window.javitech.chatPreset.abort();
+  const ok = $('#preset-stat-ok'); if (ok) ok.textContent = `✓ ${presetOkCount}`;
+  const fail = $('#preset-stat-fail'); if (fail) fail.textContent = `✗ ${presetFailCount}`;
+  const abort = $('#btn-preset-abort');
+  abort.addEventListener('click', async () => {
+    abort.disabled = true;
+    abort.textContent = 'Parando...';
+    try { await window.javitech.chatPreset.abort(); }
+    catch (_) { abort.disabled = false; abort.textContent = 'Parar envio'; }
   });
 }
 
 function initPresetDoneStep() {
   const summary = window.__presetSendSummary || { ok: 0, fail: 0, total: 0 };
+  $('#preset-done-title').textContent = summary.aborted ? 'Envio interrompido'
+    : (summary.fail && !summary.ok ? 'Nenhuma mensagem enviada' : 'Concluído');
   $('#preset-done-summary').innerHTML = `
     Enviadas com sucesso: <strong class="success">${summary.ok}</strong>
     &middot; Falhas: <strong class="error">${summary.fail}</strong>
     &middot; Total: <strong>${summary.total}</strong>
-    ${summary.aborted ? '<div class="muted small">Envio interrompido pelo botão Abortar.</div>' : ''}
+    ${summary.aborted ? '<div class="muted small">Você parou o envio antes do fim.</div>' : ''}
   `;
   const retry = $('#btn-preset-retry-failed');
   if (summary.fail > 0) {
     retry.textContent = `Reenviar ${summary.fail} falha(s)`;
     retry.classList.remove('hidden');
     retry.addEventListener('click', async () => {
-      showPresetStep('progress');
       presetOkCount = 0; presetFailCount = 0;
+      presetRunning = true;
+      showPresetStep('progress');
       try { await window.javitech.chatPreset.retryFailed(); }
-      catch (e) { console.error(e); }
+      catch (e) {
+        presetRunning = false;
+        showPresetStep('done');
+        const s = $('#preset-done-summary');
+        if (s) s.insertAdjacentHTML('beforeend', `<div class="error-text small">${escapeHtml(cleanIpcError(e))}</div>`);
+      }
     });
   }
-  $('#btn-preset-new-run').addEventListener('click', async () => {
-    await window.javitech.chatPreset.close();
-    go('/');
-  });
+  $('#btn-preset-new-run').addEventListener('click', () => showPresetStep('form'));
   $('#btn-preset-go-history').addEventListener('click', () =>
     go('/rpa/chat-preset/historico'));
 }
@@ -1110,23 +1180,14 @@ function bindPresetEvents() {
   if (presetBound) return;
   presetBound = true;
 
-  window.javitech.on('runner:preset:browsers-opened', e => {
-    if (e && e.mode === 'baileys') return; // conexao direta pula esse passo
-    if (presetStep !== 'login') return;
-    const btnOpen = $('#btn-preset-open-browser');
-    const btnDone = $('#btn-preset-login-done');
-    const logEl = $('#preset-login-log');
-    if (btnOpen) btnOpen.classList.add('hidden');
-    if (btnDone) btnDone.classList.remove('hidden');
-    if (logEl) appendLog(logEl, 'Navegador aberto! Escaneie o QR Code no WhatsApp e depois clique em "Já fiz login, prosseguir".');
-  });
-
   window.javitech.on('runner:preset:log', e => {
-    const target = $('#preset-login-log') || $('#preset-send-log');
+    const target = $('#preset-send-log');
     if (target) appendLog(target, e.message, e.level);
   });
 
   window.javitech.on('runner:preset:send-progress', e => {
+    if (e.status === 'success') presetOkCount++;
+    if (e.status === 'failed') presetFailCount++;
     if (presetStep !== 'progress') return;
     const bar = $('#preset-send-bar'), counter = $('#preset-send-counter'), log = $('#preset-send-log');
     const pct = (e.index / e.total) * 100;
@@ -1134,11 +1195,9 @@ function bindPresetEvents() {
     if (counter) counter.textContent = `${e.index} / ${e.total}`;
     
     if (e.status === 'success') {
-      presetOkCount++;
       const stat = $('#preset-stat-ok'); if (stat) stat.textContent = `✓ ${presetOkCount}`;
       if (log) appendLog(log, `✓ Mensagem enviada para "${e.target}"`);
     } else if (e.status === 'failed') {
-      presetFailCount++;
       const stat = $('#preset-stat-fail'); if (stat) stat.textContent = `✗ ${presetFailCount}`;
       if (log) appendLog(log, `✗ Falha ao enviar para "${e.target}": ${e.error || 'erro desconhecido'}`, 'error');
     } else if (e.status === 'sending') {
@@ -1147,7 +1206,9 @@ function bindPresetEvents() {
   });
 
   window.javitech.on('runner:preset:send-done', e => {
+    presetRunning = false;
     window.__presetSendSummary = e;
+    presetStep = 'done';
     showPresetStep('done');
   });
 }
@@ -1166,45 +1227,36 @@ async function renderPresetConfig(container) {
   const btnCancel = $('#btn-preset-editor-cancel');
   const statusEl = $('#preset-editor-status');
 
-  let cfg = await window.javitech.settings.get();
+  const cfg = await window.javitech.settings.get();
+  if (!document.body.contains(listContainer)) return; // usuario ja saiu da tela
   let presets = (cfg.presetChat && cfg.presetChat.presets) || [];
 
   function renderList() {
     listContainer.innerHTML = '';
     if (presets.length === 0) {
-      listContainer.innerHTML = '<div class="muted small" style="padding: 10px 0;">Nenhuma mensagem pronta cadastrada ainda.</div>';
+      listContainer.innerHTML = '<div class="muted small">Nenhuma mensagem pronta cadastrada ainda. Cadastre a primeira abaixo.</div>';
       return;
     }
     presets.forEach(p => {
       const row = document.createElement('div');
-      row.className = 'card';
-      row.style.padding = '12px 16px';
-      row.style.margin = '0 0 8px 0';
-      row.style.display = 'flex';
-      row.style.justifyContent = 'space-between';
-      row.style.alignItems = 'center';
-      row.style.background = 'var(--bg-elev)';
-      row.style.boxShadow = 'none';
+      row.className = 'preset-row';
 
       const info = document.createElement('div');
       info.innerHTML = `
-        <strong style="font-size: 14px; color: var(--text);">${escapeHtml(p.title)}</strong>
-        <div class="muted small" style="margin-top: 2px;">Para: ${escapeHtml(p.targets || 'Ninguém (definir ao enviar)')}</div>
+        <strong>${escapeHtml(p.title)}</strong>
+        <div class="muted small">Para: ${escapeHtml(p.targets || 'definir na hora de enviar')}</div>
       `;
 
       const actions = document.createElement('div');
-      actions.style.display = 'flex';
-      actions.style.gap = '6px';
+      actions.className = 'row-actions';
 
       const btnEdit = document.createElement('button');
-      btnEdit.className = 'ghost small';
-      btnEdit.style.padding = '4px 10px';
+      btnEdit.className = 'ghost sm';
       btnEdit.textContent = 'Editar';
       btnEdit.addEventListener('click', () => startEdit(p));
 
       const btnDelete = document.createElement('button');
-      btnDelete.className = 'ghost danger small';
-      btnDelete.style.padding = '4px 10px';
+      btnDelete.className = 'ghost danger sm';
       btnDelete.textContent = 'Excluir';
       btnDelete.addEventListener('click', () => deletePreset(p.id));
 
@@ -1218,7 +1270,7 @@ async function renderPresetConfig(container) {
   }
 
   function startEdit(p) {
-    editorTitle.textContent = 'Editar Mensagem Pronta';
+    editorTitle.textContent = 'Editar mensagem pronta';
     editorId.value = p.id;
     editorTitleInput.value = p.title;
     editorTargetsInput.value = p.targets || '';
@@ -1228,7 +1280,7 @@ async function renderPresetConfig(container) {
   }
 
   function resetForm() {
-    editorTitle.textContent = 'Cadastrar Mensagem Pronta';
+    editorTitle.textContent = 'Nova mensagem pronta';
     editorId.value = '';
     editorTitleInput.value = '';
     editorTargetsInput.value = '';
@@ -1242,19 +1294,21 @@ async function renderPresetConfig(container) {
       message: 'Tem certeza que deseja excluir esta mensagem pronta?',
       buttons: ['Cancelar', 'Excluir']
     });
-    if (confirmDelete === 1) {
-      presets = presets.filter(p => p.id !== id);
-      await window.javitech.settings.save({ presetChat: { presets } });
-      showStatus('✓ Modelo excluído.', 'ok');
+    if (confirmDelete !== 1) return;
+    const next = presets.filter(p => p.id !== id);
+    try {
+      await window.javitech.settings.save({ presetChat: { presets: next } });
+      presets = next;
+      showStatus('✓ Mensagem excluída.', 'ok');
       renderList();
       resetForm();
+    } catch (e) {
+      showStatus('❌ ' + cleanIpcError(e), 'err');
     }
   }
 
   function showStatus(msg, type) {
-    statusEl.textContent = msg;
-    statusEl.className = 'status ' + type;
-    setTimeout(() => { statusEl.textContent = ''; }, 3000);
+    setStatus(statusEl, msg, type);
   }
 
   btnCancel.addEventListener('click', resetForm);
@@ -1271,25 +1325,22 @@ async function renderPresetConfig(container) {
       return;
     }
 
-    if (id) {
-      // Editar
-      presets = presets.map(p => {
-        if (p.id === id) {
-          return { ...p, title, targets, text };
-        }
-        return p;
-      });
-      showStatus('✓ Modelo atualizado.', 'ok');
-    } else {
-      // Criar novo
-      const newId = 'tpl-' + Date.now();
-      presets.push({ id: newId, title, targets, text });
-      showStatus('✓ Modelo cadastrado.', 'ok');
+    const next = id
+      ? presets.map(p => (p.id === id ? { ...p, title, targets, text } : p))
+      : [...presets, { id: 'tpl-' + Date.now(), title, targets, text }];
+    const btn = $('#btn-preset-editor-save');
+    btn.disabled = true;
+    try {
+      await window.javitech.settings.save({ presetChat: { presets: next } });
+      presets = next;
+      showStatus(id ? '✓ Mensagem atualizada.' : '✓ Mensagem cadastrada.', 'ok');
+      renderList();
+      resetForm();
+    } catch (e) {
+      showStatus('❌ ' + cleanIpcError(e), 'err');
+    } finally {
+      btn.disabled = false;
     }
-
-    await window.javitech.settings.save({ presetChat: { presets } });
-    renderList();
-    resetForm();
   });
 
   renderList();
@@ -1298,14 +1349,16 @@ async function renderPresetConfig(container) {
 // ============== MENSAGENS PRONTAS - HISTÓRICO ==============
 async function renderPresetHistorico(container) {
   container.appendChild(tpl('tpl-chat-preset-historico'));
-  const cfg = await window.javitech.settings.get();
+  const [cfg, { all, buckets }] = await Promise.all([
+    window.javitech.settings.get(),
+    window.javitech.history.load('chat-preset')
+  ]);
+  const target = $('#preset-historico-buckets');
+  if (!target) return; // usuario ja saiu da tela
   $('#preset-hist-retention').textContent = cfg.historyRetentionDays;
 
-  const { all, buckets } = await window.javitech.history.load('chat-preset');
-  const target = $('#preset-historico-buckets');
-
   if (all.length === 0) {
-    target.innerHTML = '<div class="card muted">Sem registros ainda neste módulo.</div>';
+    target.innerHTML = '<div class="card muted">Sem registros ainda.</div>';
   } else {
     renderBucket(target, 'Hoje', buckets.hoje);
     renderBucket(target, 'Ontem', buckets.ontem);
@@ -1548,23 +1601,17 @@ const WA_STATUS_LABEL = {
   'logged-out': 'Desvinculado pelo celular'
 };
 
-async function getWaMode() {
-  const cfg = await window.javitech.settings.get();
-  return cfg.whatsapp.mode === 'baileys' ? 'baileys' : 'web';
-}
-
 // Erros de ipcRenderer.invoke chegam como "Error invoking remote method 'x': Error: msg".
 function cleanIpcError(e) {
   return String((e && e.message) || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 }
 
-let waState = { mode: 'web', status: 'disconnected' };
+let waState = { status: 'disconnected' };
 
 function updateWaDot() {
   const dot = $('#wa-dot');
   if (!dot) return;
   dot.className = 'dot';
-  if (waState.mode !== 'baileys') { dot.title = 'Modo navegador (WhatsApp Web)'; return; }
   if (waState.status === 'open') dot.classList.add('on');
   else if (['connecting', 'qr', 'reconnecting'].includes(waState.status)) dot.classList.add('pending');
   else dot.classList.add('off');
@@ -1592,25 +1639,9 @@ function updateWaPage() {
 
 async function renderWhatsapp() {
   view.appendChild(tpl('tpl-whatsapp'));
-  waState = await window.javitech.whatsapp.state();
-
-  const section = $('#wa-direct-section');
-  const radios = $$('input[name="wa-mode"]');
-  radios.forEach(r => { r.checked = r.value === waState.mode; });
-  section.classList.toggle('hidden', waState.mode !== 'baileys');
-
-  radios.forEach(r => r.addEventListener('change', async () => {
-    if (!r.checked) return;
-    await window.javitech.settings.save({ whatsapp: { mode: r.value } });
-    waState = await window.javitech.whatsapp.state();
-    section.classList.toggle('hidden', waState.mode !== 'baileys');
-    const st = $('#wa-mode-status');
-    st.textContent = r.value === 'baileys'
-      ? '✓ Conexão direta ativada. Clique em "Conectar" abaixo.'
-      : '✓ Modo navegador ativado.';
-    st.className = 'status ok';
-    updateWaDot(); updateWaPage();
-  }));
+  const st = await window.javitech.whatsapp.state();
+  if (!$('#wa-status-text')) return; // usuario ja saiu da tela
+  waState = { ...waState, ...st };
 
   const run = (btn, fn) => btn.addEventListener('click', async () => {
     btn.disabled = true;
@@ -1703,9 +1734,20 @@ function renderDriversList() {
     del.className = 'ghost danger';
     del.textContent = 'Remover';
     del.addEventListener('click', async () => {
-      waDrivers = await window.javitech.whatsapp.removeDriver(d.name);
-      renderDriversList();
-      renderContactsList();
+      const ok = await window.javitech.dialog.confirm({
+        title: 'Remover motorista',
+        message: `Remover ${d.name} da lista de motoristas?`,
+        detail: 'O contato continua salvo no WhatsApp do celular.',
+        buttons: ['Cancelar', 'Remover']
+      });
+      if (ok !== 1) return;
+      try {
+        waDrivers = await window.javitech.whatsapp.removeDriver(d.name);
+        renderDriversList();
+        renderContactsList();
+      } catch (e) {
+        setStatus($('#wa-driver-status'), '❌ ' + cleanIpcError(e), 'err');
+      }
     });
     row.appendChild(del);
     box.appendChild(row);
@@ -1738,12 +1780,17 @@ function renderContactsList() {
       add.title = 'Cadastrar como motorista';
       add.addEventListener('click', async () => {
         add.disabled = true;
-        // Ja esta salvo no WhatsApp: nao precisa salvar de novo.
-        const res = await window.javitech.whatsapp.addDriver({ name: c.name, phone: c.phone, saveToWhatsapp: false });
-        waDrivers = res.drivers;
-        renderDriversList();
-        renderContactsList();
-        setStatus($('#wa-driver-status'), `✓ ${c.name} adicionado aos motoristas.`, 'ok');
+        try {
+          // Ja esta salvo no WhatsApp: nao precisa salvar de novo.
+          const res = await window.javitech.whatsapp.addDriver({ name: c.name, phone: c.phone, saveToWhatsapp: false });
+          waDrivers = res.drivers;
+          renderDriversList();
+          renderContactsList();
+          setStatus($('#wa-driver-status'), `✓ ${c.name} adicionado aos motoristas.`, 'ok');
+        } catch (e) {
+          add.disabled = false;
+          setStatus($('#wa-driver-status'), '❌ ' + cleanIpcError(e), 'err');
+        }
       });
       row.appendChild(add);
     }
@@ -1762,6 +1809,7 @@ async function initDriversAndContacts() {
     window.javitech.whatsapp.drivers(),
     window.javitech.whatsapp.contacts()
   ]);
+  if (!$('#wa-drivers')) return; // usuario ja saiu da tela
   $('#wa-drivers-filter').addEventListener('input', renderDriversList);
   $('#wa-contacts-filter').addEventListener('input', renderContactsList);
 
@@ -1825,6 +1873,7 @@ window.javitech.on('wa:status', async s => {
   updateWaDot();
   updateWaPage();
   updateRunStatus();
+  updatePresetBanner();
   // Chegaram contatos novos (sync automatico): atualiza a lista na tela.
   if ($('#wa-contacts') && s.contactsCount !== undefined && s.contactsCount !== before) {
     waContacts = await window.javitech.whatsapp.contacts();

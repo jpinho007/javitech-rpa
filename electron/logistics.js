@@ -1,56 +1,47 @@
-// "Logistics": o painel do Mercado Livre aberto DENTRO da janela do app
-// (WebContentsView), em vez de um Chromium separado do Playwright.
-//
-// - Sessao propria e persistente (partition 'persist:logistics'): o login
-//   do ML fica salvo entre aberturas do app.
-// - A UI (renderer) diz onde a aba deve aparecer mandando o retangulo de um
-//   <div> reservado; aqui so posicionamos a view por cima dele.
-// - page() devolve um objeto com a mesma "cara" de uma Page do Playwright
-//   (url/goto/evaluate/waitForTimeout), entao o src/scraper.js funciona igual.
+// "Logistics": o painel do Mercado Livre aberto DENTRO da janela do app.
+// - Sessao 'persist:logistics': o login do ML fica salvo entre aberturas.
+// - Preenche usuario/senha salvos na tela de login (Okta); a verificacao em
+//   duas etapas fica sempre com a pessoa.
+// - page() devolve um objeto com a "cara" de uma Page do Playwright
+//   (url/goto/evaluate/waitForTimeout) usada pelo src/scraper.js.
 
-const { WebContentsView, shell, app } = require('electron');
+const { EmbeddedView } = require('./embedded-view');
 const { isMlLoggedInUrl, isMlLoginUrl, buildAutofillScript } = require('../src/ml-session');
-const credentials = require('./ml-credentials');
+const credentials = require('./credentials').createStore('ml-credentials.json');
 
-const PARTITION = 'persist:logistics';
 // Dominios que podem abrir dentro da aba (login, painel, Mercado Pago).
-// O login do painel de envios passa pela Okta.
 const INTERNAL = /(^|\.)(mercadolivre\.com(\.br)?|mercadolibre\.com|adminml\.com|mercadopago\.com(\.br)?|mlstatic\.com|okta\.com|oktacdn\.com)$/i;
 const LOAD_TIMEOUT_MS = 45000;
 
-function isInternal(url) {
-  try { return INTERNAL.test(new URL(url).hostname); } catch (_) { return false; }
-}
-
-// User-Agent de Chrome "puro": sem os trechos Electron/<app> que alguns
-// sites usam pra bloquear ou estranhar o navegador.
-function cleanUserAgent() {
-  return app.userAgentFallback
-    .split(' ')
-    .filter(t => !/^(Electron|javitech-rpa|Javitech)/i.test(t))
-    .join(' ');
-}
-
-class Logistics {
+class Logistics extends EmbeddedView {
   constructor() {
-    this.win = null;
-    this.view = null;
-    this.visible = false;
-    this.homeUrl = null;
-    this.onNav = () => {};
-    this.lastNav = { url: '', title: '', canGoBack: false, loading: false, loggedIn: false, started: false };
-    // Preenchimento automatico do login: cada campo so uma vez por tentativa,
-    // pra nunca ficar repetindo senha errada (e bloquear a conta).
+    super({ partition: 'persist:logistics' });
+    this.home = 'about:blank';
+    this.lastNav.loggedIn = false;
+    // Cada campo do login so uma vez por tentativa: senha errada nunca e repetida.
     this.autofill = { user: false, pass: false };
-    this.autofillTimer = null;
   }
 
-  // Credenciais mudaram ou o login recomecou: libera preencher de novo.
+  credentials() { return credentials; }
+  setHomeUrl(url) { this.home = url; }
+  homeUrl() { return this.home; }
+  isInternal(url) {
+    try { return INTERNAL.test(new URL(url).hostname); } catch (_) { return false; }
+  }
+  navExtra(wc) { return { loggedIn: isMlLoggedInUrl(wc.getURL()) }; }
+
+  setup(wc) {
+    // Pagina de login carregada do zero: pode preencher o usuario de novo.
+    // A senha so volta a ser preenchida depois de entrar no painel (ou de
+    // salvar a senha de novo).
+    wc.on('did-navigate', (_e, url) => { if (isMlLoginUrl(url)) this.autofill.user = false; });
+    this.every(wc, 1000, () => this.tickAutofill());
+  }
+
+  // Credenciais mudaram: libera preencher de novo.
   resetAutofill() { this.autofill = { user: false, pass: false }; }
 
-  // Enquanto a aba estiver na tela de login, tenta preencher a cada 1s.
-  // A Okta troca de etapa sem mudar de pagina (usuario -> 2 etapas -> senha);
-  // a verificacao em duas etapas fica sempre com a pessoa.
+  // A Okta troca de etapa sem mudar de pagina (usuario -> 2 etapas -> senha).
   tickAutofill() {
     if (!this.alive()) return;
     const wc = this.view.webContents;
@@ -66,103 +57,6 @@ class Logistics {
       if (done.includes('user')) this.autofill.user = true;
       if (done.includes('pass')) this.autofill.pass = true;
     }).catch(() => {});
-  }
-
-  // Ultimo estado conhecido da aba (pra tela que acabou de abrir).
-  state() { return this.lastNav; }
-
-  attach(win, homeUrl, onNav) {
-    this.win = win;
-    this.homeUrl = homeUrl;
-    if (onNav) this.onNav = onNav;
-    win.on('closed', () => { this.win = null; this.view = null; this.visible = false; });
-  }
-
-  setHomeUrl(url) { this.homeUrl = url; }
-
-  alive() { return !!this.view && !this.view.webContents.isDestroyed(); }
-
-  ensure() {
-    if (this.alive()) return this.view;
-    const view = new WebContentsView({
-      webPreferences: {
-        partition: PARTITION,
-        contextIsolation: true,
-        nodeIntegration: false,
-        sandbox: true,
-        // A leitura das rotas roda com a aba escondida: sem isso o Chromium
-        // desacelera timers/JS de abas invisiveis.
-        backgroundThrottling: false
-      }
-    });
-    const wc = view.webContents;
-    wc.setUserAgent(cleanUserAgent());
-    wc.setWindowOpenHandler(({ url }) => {
-      if (isInternal(url)) wc.loadURL(url);
-      else shell.openExternal(url);
-      return { action: 'deny' };
-    });
-    const emitNav = () => {
-      if (wc.isDestroyed()) return;
-      const url = wc.getURL();
-      this.lastNav = {
-        url,
-        title: wc.getTitle(),
-        canGoBack: wc.navigationHistory ? wc.navigationHistory.canGoBack() : wc.canGoBack(),
-        loading: wc.isLoading(),
-        loggedIn: isMlLoggedInUrl(url),
-        started: true
-      };
-      this.onNav(this.lastNav);
-    };
-    ['did-navigate', 'did-navigate-in-page', 'did-start-loading', 'did-stop-loading', 'page-title-updated']
-      .forEach(ev => wc.on(ev, emitNav));
-
-    // Pagina de login carregada do zero: pode preencher o usuario de novo.
-    // A senha NAO: so volta a ser preenchida depois de entrar no painel
-    // (ou de salvar a senha de novo) - senha errada nunca e repetida.
-    wc.on('did-navigate', (_e, url) => { if (isMlLoginUrl(url)) this.autofill.user = false; });
-    clearInterval(this.autofillTimer);
-    this.autofillTimer = setInterval(() => this.tickAutofill(), 1000);
-    wc.once('destroyed', () => clearInterval(this.autofillTimer));
-
-    this.view = view;
-    wc.loadURL(this.homeUrl).catch(() => {});
-    return view;
-  }
-
-  // bounds em pixels CSS da janela; largura/altura <= 0 esconde.
-  show(bounds) {
-    if (!this.win) return;
-    if (!bounds || bounds.width <= 0 || bounds.height <= 0) { this.hide(); return; }
-    const view = this.ensure();
-    if (!this.visible) {
-      this.win.contentView.addChildView(view);
-      this.visible = true;
-    }
-    view.setBounds({
-      x: Math.round(bounds.x), y: Math.round(bounds.y),
-      width: Math.round(bounds.width), height: Math.round(bounds.height)
-    });
-  }
-
-  hide() {
-    if (this.win && this.view && this.visible) {
-      try { this.win.contentView.removeChildView(this.view); } catch (_) {}
-    }
-    this.visible = false;
-  }
-
-  navigate(action) {
-    const wc = this.ensure().webContents;
-    const hist = wc.navigationHistory;
-    if (action === 'back') {
-      if (hist ? hist.canGoBack() : wc.canGoBack()) hist ? hist.goBack() : wc.goBack();
-    } else if (action === 'reload') {
-      wc.reload();
-    } else if (action === 'home') {
-      wc.loadURL(this.homeUrl).catch(() => {});
-    }
   }
 
   // Interface "tipo Playwright" usada pelo scraper.

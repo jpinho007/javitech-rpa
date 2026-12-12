@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   normalizePhone, parseTarget, normalizeName,
-  parseDriverPhones, formatDriverPhones, findDriverPhone
+  findDriverPhone
 } = require('../src/wa/targets');
 
 test('normalizePhone: formatos brasileiros comuns', () => {
@@ -33,31 +33,6 @@ test('parseTarget: telefone, nome de grupo e JID', () => {
 test('normalizeName ignora acento, caixa e espacos', () => {
   assert.equal(normalizeName('  JOSÉ   da  Silva '), 'jose da silva');
   assert.equal(normalizeName('João'), normalizeName('joao'));
-});
-
-test('parseDriverPhones: separadores ; = e TAB, comentarios e erros', () => {
-  const { entries, errors } = parseDriverPhones([
-    '# comentario',
-    'João da Silva; (61) 99999-8888',
-    '',
-    'Maria Oliveira = 61988887777',
-    'Pedro\t+55 61 97777-6666',
-    'Sem separador 61999998888',
-    'Carlos; 123'
-  ].join('\n'));
-  assert.deepEqual(entries, [
-    { name: 'João da Silva', phone: '5561999998888' },
-    { name: 'Maria Oliveira', phone: '5561988887777' },
-    { name: 'Pedro', phone: '5561977776666' }
-  ]);
-  assert.equal(errors.length, 2);
-  assert.match(errors[0], /Linha 6/);
-  assert.match(errors[1], /Linha 7.*inválido/);
-});
-
-test('formatDriverPhones + parseDriverPhones fazem ida e volta', () => {
-  const entries = [{ name: 'Ana Souza', phone: '5561999998888' }];
-  assert.deepEqual(parseDriverPhones(formatDriverPhones(entries)).entries, entries);
 });
 
 test('findDriverPhone casa nome do ML com cadastro (sem acento/caixa)', () => {

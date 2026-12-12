@@ -2,16 +2,17 @@
 
 Plataforma desktop pra automações operacionais (Windows).
 
-A primeira RPA disponível é **Enviar Prioridades**: lê as rotas do dia no painel do Mercado Livre (envios.adminml.com), classifica as paradas em Sacas / Place / Coleta Buyer / Comercial / Residencial e manda mensagem no WhatsApp Web — pode mandar tudo pra um contato fixo (ex: "MEU OI") **ou** uma mensagem por motorista, direto pro contato do motorista.
+Aplicações disponíveis:
 
-A arquitetura é **Electron + Node + Playwright**. O motor das RPAs roda no processo principal (Node), a UI roda num processo separado (HTML/CSS/JS) e os dois conversam por IPC.
+- **Enviar Prioridades**: lê as rotas do dia no painel do Mercado Livre (Logistics, aberto dentro do app), classifica as paradas em Sacas / Place / Coleta Buyer / Comercial / Residencial e manda a mensagem no WhatsApp: tudo pra um contato fixo (ex: "MEU OI") **ou** uma mensagem por motorista.
+- **Insucessos iChat**: abre o iChat dentro do app, entra sozinho com o login salvo e roda o robô de insucessos (envia ao comprador, tira o print e manda pro grupo configurado).
+- **Mensagens Prontas**: manda a mesma mensagem (com `{nome}`) para vários contatos ou grupos.
 
-### Modos de envio do WhatsApp (tela "WhatsApp" no menu)
+A arquitetura é **Electron + Node**. O motor das RPAs roda no processo principal, a UI roda no renderer (HTML/CSS/JS puro) e os dois conversam por IPC. Os sites (Mercado Livre e iChat) são abertos dentro da janela do app (`WebContentsView`), cada um com a sua sessão salva.
 
-- **Conexão direta (Baileys)**: sem navegador. Escaneia o QR Code uma vez dentro do app; a sessão fica em `.wa-auth\`. Envia por **número** (contatos) ou **nome exato do grupo**. Na "Enviar Prioridades" com envio direto ao motorista, usa a lista **Telefones dos motoristas** (nome igual ao do Mercado Livre).
-- **Navegador (WhatsApp Web)**: modo original. O robô digita no WhatsApp Web e busca o contato pelo nome salvo no celular.
+### WhatsApp
 
-O modo padrão continua sendo o navegador; a troca é feita pelo usuário na tela WhatsApp. O Mercado Livre continua sendo lido pelo navegador nos dois modos.
+Conexão direta (Baileys), sem navegador: escaneia o QR Code uma vez na tela **WhatsApp**; a sessão fica em `.wa-auth\`. Envia por **número** ou **nome exato** de contato/grupo. Na "Enviar Prioridades" com envio direto ao motorista, usa a lista de **Motoristas** (nome igual ao do Mercado Livre) e, se não achar, os contatos do WhatsApp com o mesmo nome.
 
 ---
 
@@ -28,39 +29,35 @@ O modo padrão continua sendo o navegador; a troca é feita pelo usuário na tel
 ```
 javitech-rpa/
 ├── package.json                <- versão, scripts, build config
-├── config.json                 <- valores padrão (template). O config real fica em userData.
 ├── electron/
-│   ├── main.js                 <- processo principal (BrowserWindow + IPC)
+│   ├── main.js                 <- processo principal (janela + IPC)
 │   ├── preload.js              <- bridge segura main <-> renderer
-│   └── updater.js              <- electron-updater (auto-update via GitHub Releases)
+│   ├── updater.js              <- electron-updater (auto-update via GitHub Releases)
+│   ├── embedded-view.js        <- base dos sites abertos dentro do app
+│   ├── logistics.js            <- Mercado Livre (Logistics) + preenchimento do login
+│   ├── ichat.js                <- iChat + login automático + injeção do robô
+│   └── credentials.js          <- usuário/senha criptografados (Windows DPAPI)
 ├── renderer/
-│   ├── index.html              <- SPA com router em hash
+│   ├── index.html              <- SPA com router em hash (templates das telas)
 │   ├── styles.css              <- estilos
-│   └── app.js                  <- lógica das views (home, prioridade, settings, histórico)
+│   └── app.js                  <- lógica das telas
 ├── src/
-│   ├── config.js               <- carrega/salva config.json em userData
+│   ├── config.js               <- padrões + config.json do usuário (só o que mudou)
 │   ├── scraper.js              <- extrai rotas do ML (Nordic state + fallback innerText)
+│   ├── ml-session.js           <- detecção da tela de login do ML / autofill
 │   ├── message.js              <- monta a mensagem (negrito + nome+sobrenome)
-│   ├── whatsapp.js             <- automação do WhatsApp Web (Playwright)
-│   ├── wa/
-│   │   ├── baileys-client.js   <- conexão direta (QR, reconexão, envio por número/grupo)
-│   │   ├── sender.js           <- escolhe o modo (web | baileys) e faz o envio
-│   │   └── targets.js          <- telefones, destinos e "Telefones dos motoristas"
-│   ├── browser.js              <- navegador único compartilhado pelas RPAs (abas por chave)
+│   ├── runner.js               <- orquestrador da "Enviar Prioridades" (EventEmitter)
 │   ├── send-batch.js           <- laço de envio comum (progresso, delay, abort)
-│   ├── chat-preset/            <- RPA "Mensagens Prontas"
 │   ├── sent-today.js           <- estado diário de envios (zera ao virar dia)
-│   ├── history.js              <- histórico de N dias (default 30)
-│   └── runner.js               <- orquestrador da RPA "Enviar Prioridades" com EventEmitter
-├── test/
-│   ├── message.test.js
-│   ├── scraper.test.js
-│   ├── sent-today.test.js
-│   └── history.test.js
-├── build/
-│   ├── icon.ico                <- (você adiciona) ícone Windows 256x256
-│   ├── icon.png                <- (você adiciona) ícone runtime 512x512
-│   └── installer.nsh           <- customização NSIS (vazio por padrão)
+│   ├── history.js              <- histórico de N dias (padrão 30)
+│   ├── wa/
+│   │   ├── baileys-client.js   <- conexão direta (QR, reconexão, contatos, grupos)
+│   │   ├── sender.js           <- envio com nova tentativa
+│   │   └── targets.js          <- telefones, destinos e lista de motoristas
+│   ├── chat-preset/            <- RPA "Mensagens Prontas"
+│   └── ichat/                  <- robô de insucessos + script de login do iChat
+├── test/                       <- node --test (um arquivo por módulo)
+├── build/                      <- ícones e customização do instalador NSIS
 ├── scripts/
 │   └── bump-version.js         <- bump + commit + tag
 └── .github/workflows/release.yml  <- CI: build + publish ao push de tag vX.Y.Z
@@ -76,7 +73,7 @@ npm test            # node --test: roda todos os test/*.test.js
 npm run dev         # abre o app em modo desenvolvimento
 ```
 
-Em modo dev o auto-updater fica desligado e o `config.json` é lido da raiz do projeto.
+Em modo dev o auto-updater fica desligado.
 
 ## Empacotar localmente (gerar .exe sem publicar)
 
@@ -91,7 +88,6 @@ Veja [`COMO-PUBLICAR.md`](./COMO-PUBLICAR.md) — basicamente:
 
 ```bash
 npm run release          # patch (default)
-git push && git push --tags
 ```
 
 O GitHub Actions faz o resto: build + publica no Releases. Os clientes recebem a atualização sozinha na próxima vez que abrirem o app.
@@ -104,12 +100,14 @@ Em produção (app instalado), todo o estado do app fica em:
 
 ```
 %APPDATA%\Javitech RPA\
-├── config.json            <- configurações editadas via UI
-├── .browser-profile\      <- sessão salva ML + WhatsApp Web
-├── .wa-auth\              <- sessão da conexão direta do WhatsApp (Baileys)
-├── .sent-today.json       <- IDs enviados hoje
-├── .history.json          <- histórico (até 30 dias)
-└── javitech-rpa.log       <- log do dia
+├── config.json              <- só as configurações que a pessoa mudou
+├── ml-credentials.json      <- login do Logistics (senha criptografada)
+├── ichat-credentials.json   <- login do iChat (senha criptografada)
+├── Partitions\              <- sessões dos sites abertos no app (ML e iChat)
+├── .wa-auth\                <- sessão do WhatsApp (conexão direta)
+├── .sent-today.json         <- IDs enviados hoje
+├── .history.json            <- histórico (até 30 dias)
+└── javitech-rpa.log         <- log do dia
 ```
 
 Botão **"Abrir pasta de dados"** na tela de Configurações abre essa pasta.

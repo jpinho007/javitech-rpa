@@ -18,6 +18,16 @@ const { parseTarget, normalizeName, normalizePhone, phoneFromJid, matchContactBy
 const GROUPS_TTL_MS = 5 * 60 * 1000;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// Erros do Baileys vem em ingles ("Connection Failure", "Stream Errored"...):
+// mostra uma frase curta em portugues.
+function friendlyError(msg) {
+  msg = String(msg || '');
+  if (/Connection (Failure|Closed|Lost)|Stream Errored|timed? ?out|ECONN|ENOTFOUND|socket/i.test(msg)) {
+    return 'A conexão com o WhatsApp caiu (' + msg + '). Tentando de novo...';
+  }
+  return msg;
+}
+
 let baileysModule = null;
 async function loadBaileys() {
   // Baileys 7 eh ESM-only; o resto do app eh CommonJS.
@@ -162,8 +172,12 @@ class BaileysClient extends EventEmitter {
     if (!this.authDir) throw new Error('authDir nao configurado');
     this.wantConnected = true;
     if (this.sock && ['open', 'connecting', 'qr'].includes(this.status)) return this.getState();
-    this.retries = 0;
-    await this._connect();
+    // Ja tem uma conexao sendo montada (ex.: a automatica do inicio): espera ela.
+    if (!this.connecting) {
+      this.retries = 0;
+      this.connecting = this._connect().finally(() => { this.connecting = null; });
+    }
+    await this.connecting;
     return this.getState();
   }
 
@@ -181,6 +195,9 @@ class BaileysClient extends EventEmitter {
     // usa a versao embutida.
     let version;
     try { ({ version } = await fetchLatestBaileysVersion()); } catch (_) {}
+
+    // Pediram para desconectar enquanto montava: nao abre o socket.
+    if (!this.wantConnected) { this.setStatus('disconnected'); return; }
 
     this.qr = null;
     this.lastError = null;
@@ -256,11 +273,11 @@ class BaileysClient extends EventEmitter {
         this.retries++;
         // 515 (restartRequired) vem logo depois de escanear o QR: reconecta na hora.
         const wait = code === DisconnectReason.restartRequired ? 0 : Math.min(30000, 2000 * this.retries);
-        this.lastError = err ? err.message : null;
+        this.lastError = err ? friendlyError(err.message) : null;
         this.setStatus('reconnecting');
         this.reconnectTimer = setTimeout(() => {
           this._connect().catch(e => {
-            this.lastError = e.message;
+            this.lastError = friendlyError(e.message);
             this.setStatus('disconnected');
           });
         }, wait);

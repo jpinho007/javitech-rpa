@@ -150,38 +150,17 @@
     </form>
   </template>
 
-  <!-- ========== WhatsApp (modo de envio + conexão direta) ========== -->
+  <!-- ========== WhatsApp (conexão, motoristas e contatos) ========== -->
   <template id="tpl-whatsapp">
     <section class="view">
       <header class="view-header">
         <h1>WhatsApp</h1>
-        <p class="muted">Como o app manda as mensagens. Vale para todas as aplicações.</p>
+        <p class="muted">Conexão usada por todas as aplicações para enviar mensagens.</p>
       </header>
 
-      <div class="card">
-        <h2>Modo de envio</h2>
-        <div class="mode-options">
-          <label class="mode-option">
-            <input type="radio" name="wa-mode" value="baileys" />
-            <span>
-              <strong>Conexão direta (recomendado)</strong>
-              <small class="muted">Sem navegador: conecta uma vez pelo QR Code e envia por número de telefone ou nome do grupo. Mais rápido e não quebra quando o WhatsApp Web muda o layout.</small>
-            </span>
-          </label>
-          <label class="mode-option">
-            <input type="radio" name="wa-mode" value="web" />
-            <span>
-              <strong>Navegador (WhatsApp Web)</strong>
-              <small class="muted">O robô abre o WhatsApp Web e digita como uma pessoa, buscando o contato pelo nome salvo no celular.</small>
-            </span>
-          </label>
-        </div>
-        <div id="wa-mode-status" class="status"></div>
-      </div>
-
-      <div id="wa-direct-section">
+      <div>
         <div class="card">
-          <h2>Conexão direta</h2>
+          <h2>Conexão</h2>
           <div class="wa-conn">
             <div>
               <p>Status: <strong id="wa-status-text">—</strong></p>
@@ -230,7 +209,7 @@
 
         <div class="card">
           <h2>Meus grupos</h2>
-          <p class="muted small">Na conexão direta, grupos são encontrados pelo nome exato. Clique em um nome para copiar.</p>
+          <p class="muted small">Para mandar para um grupo, use o nome exato dele. Clique em um nome para copiar.</p>
           <div class="actions">
             <button id="btn-wa-groups" class="ghost">Listar grupos</button>
           </div>
@@ -412,26 +391,19 @@
 
         <label class="field">
           <span>Nome do contato fixo</span>
-          <input type="text" name="contactName" placeholder="Ex: MEU OI" />
-          <small class="muted">Quando "enviar direto pro motorista" estiver desmarcado, todas as mensagens vão para esse contato.</small>
-          <small id="contact-mode-hint" class="muted"></small>
+          <input type="text" name="contactName" placeholder="Ex: MEU OI ou 61999998888" />
+          <small class="muted">Quando "Enviar direto para o motorista" estiver desmarcado, todas as mensagens vão para cá. Use o número com DDD ou o nome exato de um contato ou grupo.</small>
         </label>
 
         <label class="toggle">
           <input type="checkbox" name="sendDirectToDriver" />
           <span>Enviar direto para o motorista</span>
-          <small id="direct-mode-hint" class="muted">Busca um contato com o nome completo do motorista da rota e envia uma mensagem para cada um.</small>
+          <small class="muted">Cada motorista recebe a própria mensagem: usa o telefone cadastrado em WhatsApp → Motoristas ou, se não tiver, o contato do WhatsApp com o mesmo nome.</small>
         </label>
       </fieldset>
 
       <fieldset>
         <legend>Mercado Livre</legend>
-        <label class="toggle">
-          <input type="checkbox" name="useExternalBrowser" />
-          <span>Abrir o Mercado Livre em um navegador separado</span>
-          <small class="muted">Por padrão o ML abre aqui dentro do app (Logistics). Marque só se o login dentro do app der problema.</small>
-        </label>
-
         <div class="ml-cred">
           <p class="ml-cred-title"><b>Login do Logistics</b> <span id="ml-cred-state" class="chip"></span></p>
           <small class="muted">O app preenche o usuário e a senha sozinho na tela de login. A verificação em duas etapas continua com você. A senha fica criptografada neste computador.</small>
@@ -468,14 +440,14 @@
       <fieldset>
         <legend>Envio</legend>
         <label class="field">
-          <span>Delay entre envios (ms)</span>
-          <input type="number" min="0" max="60000" name="delayBetweenMessagesMs" />
-          <small class="muted">3000ms = 3 segundos. Reduzir abaixo disso aumenta risco de bloqueio do WhatsApp.</small>
+          <span>Intervalo entre mensagens (milissegundos)</span>
+          <input type="number" min="0" max="60000" step="500" name="delayBetweenMessagesMs" />
+          <small class="muted">3000 = 3 segundos. Menos que isso aumenta o risco de bloqueio no WhatsApp.</small>
         </label>
         <label class="field">
           <span>Dias de histórico mantidos</span>
           <input type="number" min="1" max="90" name="historyRetentionDays" />
-          <small class="muted">Padrão: 30 dias. Acima disso, registros antigos são apagados automaticamente.</small>
+          <small class="muted">Padrão: 30 dias. Registros mais antigos são apagados sozinhos.</small>
         </label>
       </fieldset>
 
@@ -493,7 +465,7 @@
       <p class="muted">Mantém até <span id="hist-retention">30</span> dias.</p>
       <div id="historico-buckets"></div>
       <div class="actions">
-        <button id="btn-clear-history" class="ghost danger">Limpar histórico desta RPA</button>
+        <button id="btn-clear-history" class="ghost danger">Limpar histórico</button>
       </div>
     </div>
   </template>
@@ -503,65 +475,50 @@
     <div id="preset-step"></div>
   </template>
 
-  <template id="tpl-preset-step-login">
-    <div class="card">
-      <h2>1) Conecte ao WhatsApp</h2>
-      <div id="preset-login-web">
-        <p>Vou abrir o navegador para você entrar no WhatsApp:</p>
-        <ul class="check-list">
-          <li>WhatsApp Web — <span class="muted">escaneie o QR Code se for a primeira vez.</span></li>
-        </ul>
-        <p class="muted small">Se já fez o login anteriormente, a sessão continuará ativa.</p>
-      </div>
-      <p id="preset-login-direct" class="hidden">Usando a <strong>conexão direta</strong>, sem navegador. Clique para conferir a conexão e seguir.</p>
-      <div class="actions">
-        <button id="btn-preset-open-browser" class="primary">Abrir navegador e conectar</button>
-        <button id="btn-preset-login-done" class="primary hidden">Já fiz login, prosseguir</button>
-      </div>
-      <div id="preset-login-log" class="log"></div>
-    </div>
-  </template>
-
   <template id="tpl-preset-step-form">
     <div class="card">
-      <h2>2) Configurar Envio</h2>
+      <h2>Enviar mensagem</h2>
+      <div id="preset-wa-banner" class="banner hidden"></div>
       <div class="form">
         <label class="field">
-          <span>Selecione uma Mensagem Pronta</span>
-          <select id="preset-select-template" style="background: var(--bg-elev); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; color: var(--text); font-size: 14px; font-family: inherit; margin-bottom: 12px; width: 100%;">
-            <option value="">-- Selecione um modelo --</option>
+          <span>Mensagem pronta</span>
+          <select id="preset-select-template">
+            <option value="">— Escolha um modelo (opcional) —</option>
           </select>
+          <small id="preset-no-templates" class="muted hidden">Nenhuma cadastrada ainda. Cadastre em Configurações ou escreva o texto abaixo.</small>
         </label>
         <label class="field">
-          <span>Nome do Destinatário (substitui {nome} na mensagem)</span>
-          <input type="text" id="preset-input-name" placeholder="Ex: Jardel" style="background: var(--bg-elev); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; color: var(--text); font-size: 14px;" />
+          <span>Para quem</span>
+          <textarea id="preset-input-targets" rows="2" placeholder="Ex: Grupo de Suporte; MEU OI; 61999998888"></textarea>
+          <small class="muted">Separe por ponto e vírgula (;). Use o número com DDD ou o nome exato do contato ou grupo.</small>
         </label>
         <label class="field">
-          <span>Contatos / Grupos (separados por ponto e vírgula ";")</span>
-          <small id="preset-targets-hint" class="muted"></small>
-          <textarea id="preset-input-targets" rows="3" placeholder="Ex: Grupo de Suporte; MEU OI; 5511999999999" style="resize: vertical; width: 100%; min-height: 70px; background: var(--bg-elev); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; color: var(--text); font-family: inherit; font-size: 14px;"></textarea>
+          <span>Nome do destinatário</span>
+          <input type="text" id="preset-input-name" placeholder="Ex: Jardel" />
+          <small class="muted">Entra no lugar de {nome} no texto.</small>
         </label>
         <label class="field">
-          <span>Texto da Mensagem (pode ser editada livremente antes de enviar)</span>
-          <textarea id="preset-input-message" rows="5" placeholder="Ex: Olá {nome}, tudo bem?" style="resize: vertical; width: 100%; min-height: 100px; background: var(--bg-elev); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; color: var(--text); font-family: inherit; font-size: 14px;"></textarea>
+          <span>Texto</span>
+          <textarea id="preset-input-message" rows="5" placeholder="Ex: Olá {nome}, tudo bem?"></textarea>
         </label>
-        
-        <div style="margin-top: 14px; padding: 12px; background: #0a101e; border: 1px solid var(--border); border-radius: 6px;">
-          <strong style="display: block; font-size: 11px; text-transform: uppercase; color: var(--text-muted); margin-bottom: 6px; letter-spacing: 0.5px;">Prévia da Mensagem:</strong>
-          <pre id="preset-message-preview" style="margin: 0; white-space: pre-wrap; font-family: 'Consolas', 'Menlo', monospace; font-size: 12px; color: var(--text);"></pre>
+
+        <div class="msg-preview">
+          <strong>Prévia</strong>
+          <pre id="preset-message-preview"></pre>
         </div>
 
-        <div class="actions" style="margin-top: 18px;">
-          <button id="btn-preset-back-login" class="ghost">Voltar</button>
-          <button id="btn-preset-send" class="primary">Enviar Mensagens</button>
+        <div class="actions">
+          <button id="btn-preset-send" class="primary">Enviar</button>
+          <button id="btn-preset-clear" type="button" class="ghost">Limpar</button>
         </div>
+        <div id="preset-form-status" class="status"></div>
       </div>
     </div>
   </template>
 
   <template id="tpl-preset-step-progress">
     <div class="card">
-      <h2>3) Enviando...</h2>
+      <h2>Enviando...</h2>
       <div class="progress-row">
         <div class="progress-bar"><div id="preset-send-bar" class="progress-fill"></div></div>
         <span id="preset-send-counter">0 / 0</span>
@@ -572,18 +529,18 @@
       </div>
       <div id="preset-send-log" class="log"></div>
       <div class="actions">
-        <button id="btn-preset-abort" class="ghost danger">Abortar</button>
+        <button id="btn-preset-abort" class="ghost danger">Parar envio</button>
       </div>
     </div>
   </template>
 
   <template id="tpl-preset-step-done">
     <div class="card">
-      <h2>Concluído!</h2>
+      <h2 id="preset-done-title">Concluído</h2>
       <div id="preset-done-summary" class="big-summary"></div>
       <div class="actions">
         <button id="btn-preset-retry-failed" class="primary hidden">Reenviar falhas</button>
-        <button id="btn-preset-new-run" class="primary">Voltar para a tela inicial</button>
+        <button id="btn-preset-new-run" class="ghost">Novo envio</button>
         <button id="btn-preset-go-history" class="ghost">Ver histórico</button>
       </div>
     </div>
@@ -593,33 +550,30 @@
   <template id="tpl-chat-preset-configuracoes">
     <div>
       <div class="card">
-        <h2>Mensagens Prontas Cadastradas</h2>
-        <div id="preset-list-container" style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px;">
-          <!-- Injetado via JS -->
-        </div>
+        <h2>Mensagens prontas</h2>
+        <div id="preset-list-container" class="preset-list"></div>
       </div>
 
       <form id="preset-editor-form" class="card form">
-        <h2 id="preset-editor-title">Cadastrar Mensagem Pronta</h2>
+        <h2 id="preset-editor-title">Nova mensagem pronta</h2>
         <input type="hidden" name="id" id="preset-editor-id" />
-        <fieldset>
-          <legend>Detalhes do Modelo</legend>
-          <label class="field">
-            <span>Título / Nome da Mensagem</span>
-            <input type="text" name="title" id="preset-editor-title-input" placeholder="Ex: Aviso de Entrada" required style="background: var(--bg-elev); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; color: var(--text); font-size: 14px;" />
-          </label>
-          <label class="field">
-            <span>Contatos / Grupos padrão (separados por ";")</span>
-            <textarea name="targets" id="preset-editor-targets-input" rows="3" placeholder="Ex: Grupo de Logística; MEU OI" style="resize: vertical; width: 100%; min-height: 70px; background: var(--bg-elev); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; color: var(--text); font-family: inherit; font-size: 14px;"></textarea>
-          </label>
-          <label class="field">
-            <span>Texto padrão (use {nome} para incluir o nome)</span>
-            <textarea name="text" id="preset-editor-text-input" rows="6" placeholder="Ex: Olá {nome}, tudo bem?" required style="resize: vertical; width: 100%; min-height: 120px; background: var(--bg-elev); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; color: var(--text); font-family: inherit; font-size: 14px;"></textarea>
-          </label>
-        </fieldset>
+        <label class="field">
+          <span>Título</span>
+          <input type="text" name="title" id="preset-editor-title-input" placeholder="Ex: Aviso de entrada" required />
+        </label>
+        <label class="field">
+          <span>Para quem (padrão)</span>
+          <textarea name="targets" id="preset-editor-targets-input" rows="2" placeholder="Ex: Grupo de Logística; MEU OI"></textarea>
+          <small class="muted">Opcional. Separe por ponto e vírgula (;). Dá para mudar na hora de enviar.</small>
+        </label>
+        <label class="field">
+          <span>Texto</span>
+          <textarea name="text" id="preset-editor-text-input" rows="6" placeholder="Ex: Olá {nome}, tudo bem?" required></textarea>
+          <small class="muted">Use {nome} onde deve entrar o nome do destinatário.</small>
+        </label>
         <div class="actions">
-          <button type="submit" class="primary" id="btn-preset-editor-save">Salvar Modelo</button>
-          <button type="button" id="btn-preset-editor-cancel" class="ghost hidden">Cancelar Edição</button>
+          <button type="submit" class="primary" id="btn-preset-editor-save">Salvar</button>
+          <button type="button" id="btn-preset-editor-cancel" class="ghost hidden">Cancelar edição</button>
         </div>
         <div id="preset-editor-status" class="status"></div>
       </form>
@@ -629,10 +583,10 @@
   <!-- ========== Histórico de Mensagens Prontas ========== -->
   <template id="tpl-chat-preset-historico">
     <div>
-      <p class="muted">Histórico de envios de Mensagens Prontas. Mantém até <span id="preset-hist-retention">30</span> dias.</p>
+      <p class="muted">Mantém até <span id="preset-hist-retention">30</span> dias.</p>
       <div id="preset-historico-buckets"></div>
       <div class="actions">
-        <button id="btn-preset-clear-history" class="ghost danger">Limpar histórico desta RPA</button>
+        <button id="btn-preset-clear-history" class="ghost danger">Limpar histórico</button>
       </div>
     </div>
   </template>

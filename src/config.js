@@ -1,15 +1,11 @@
 const fs = require('fs');
 const path = require('path');
 
-// Config padrao do Javitech RPA. O arquivo .json fica na raiz do projeto
-// (durante desenvolvimento) ou na pasta de userData (em producao).
+// Configuracoes do Javitech RPA.
 //
-// Em producao (app empacotado) o electron/main.js define
-// process.env.JAVITECH_CONFIG_PATH apontando pra userData. Sem essa variavel
-// (dev/testes) caimos em path.join(__dirname, '..', 'config.json').
-//
-// Os valores padrao ficam SO aqui (inclusive as mensagens prontas de
-// exemplo); o config.json da raiz guarda apenas o que difere disso.
+// Os valores padrao ficam SO aqui. O config.json (em userData no app; o
+// electron/main.js define JAVITECH_CONFIG_PATH) guarda apenas o que a pessoa
+// mudou - assim um padrao novo numa versao nova chega pra todo mundo.
 
 function resolveConfigPath() {
   if (process.env.JAVITECH_CONFIG_PATH) return process.env.JAVITECH_CONFIG_PATH;
@@ -22,13 +18,11 @@ const defaults = {
     detailUrlTemplate: 'https://envios.adminml.com/logistics/monitoring-distribution/detail/{id}?site=MLB'
   },
   whatsapp: {
-    url: 'https://web.whatsapp.com',
+    // Destino fixo quando "enviar direto para o motorista" esta desligado:
+    // telefone, ou nome de contato/grupo do WhatsApp.
     contactName: 'MEU OI',
     sendDirectToDriver: false,
-    // 'web' = automacao do WhatsApp Web no navegador
-    // 'baileys' = conexao direta (QR na tela "WhatsApp" do app)
-    mode: 'web',
-    // Usado na conexao direta: [{ name: 'Nome do Motorista', phone: '5561999998888' }]
+    // Motoristas cadastrados no app: [{ name: 'Nome do Motorista', phone: '5561999998888' }]
     driverPhones: []
   },
   ichat: {
@@ -58,44 +52,61 @@ const defaults = {
   }
 };
 
-function load() {
+// Secoes que sao objetos (mescladas campo a campo).
+const SECTIONS = ['ml', 'whatsapp', 'ichat', 'presetChat'];
+// Chaves de versoes antigas que nao existem mais (modo WhatsApp Web,
+// Mercado Livre em navegador separado).
+const OBSOLETE = { whatsapp: ['url', 'mode'], ml: ['useExternalBrowser'] };
+
+function readUser() {
   const configPath = resolveConfigPath();
-  let user = {};
-  if (fs.existsSync(configPath)) {
-    try {
-      user = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-    } catch (_) {
-      user = {};
+  if (!fs.existsSync(configPath)) return {};
+  try {
+    const user = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+    return user && typeof user === 'object' ? user : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+function load() {
+  const user = readUser();
+  const out = { ...defaults, ...user };
+  for (const s of SECTIONS) out[s] = { ...defaults[s], ...(user[s] || {}) };
+  for (const [s, keys] of Object.entries(OBSOLETE)) keys.forEach(k => delete out[s][k]);
+  return out;
+}
+
+// Grava so o que difere do padrao.
+function save(partial) {
+  partial = partial || {};
+  const user = readUser();
+  const merged = { ...user, ...partial };
+  for (const s of SECTIONS) merged[s] = { ...(user[s] || {}), ...(partial[s] || {}) };
+
+  const out = {};
+  for (const [k, v] of Object.entries(merged)) {
+    if (SECTIONS.includes(k)) {
+      const sec = {};
+      for (const [sk, sv] of Object.entries(v)) {
+        if ((OBSOLETE[k] || []).includes(sk)) continue;
+        if (!same(sv, defaults[k][sk])) sec[sk] = sv;
+      }
+      if (Object.keys(sec).length) out[k] = sec;
+    } else if (!same(v, defaults[k])) {
+      out[k] = v;
     }
   }
-  return {
-    ...defaults,
-    ...user,
-    ml: { ...defaults.ml, ...(user.ml || {}) },
-    whatsapp: { ...defaults.whatsapp, ...(user.whatsapp || {}) },
-    ichat: { ...defaults.ichat, ...(user.ichat || {}) },
-    presetChat: { ...defaults.presetChat, ...(user.presetChat || {}) }
-  };
-}
-
-function save(partial) {
   const configPath = resolveConfigPath();
-  const current = load();
-  const merged = {
-    ...current,
-    ...partial,
-    ml: { ...current.ml, ...(partial.ml || {}) },
-    whatsapp: { ...current.whatsapp, ...(partial.whatsapp || {}) },
-    ichat: { ...current.ichat, ...(partial.ichat || {}) },
-    presetChat: { ...current.presetChat, ...(partial.presetChat || {}) }
-  };
   fs.mkdirSync(path.dirname(configPath), { recursive: true });
-  fs.writeFileSync(configPath, JSON.stringify(merged, null, 2), 'utf-8');
-  return merged;
+  fs.writeFileSync(configPath, JSON.stringify(out, null, 2), 'utf-8');
+  return load();
 }
 
-// Mantem retrocompatibilidade: muitos modulos requerem o objeto direto.
-// O proxy chama load() na primeira leitura e cacheia. Uso save() pra mudar.
+// Muitos modulos usam o objeto direto (config.delayBetweenMessagesMs).
+// O proxy le na primeira vez e guarda; save() + __reload() pra mudar.
 let cached = null;
 function get() {
   if (cached === null) cached = load();
@@ -103,14 +114,11 @@ function get() {
 }
 function reload() { cached = null; return get(); }
 
-const handler = {
+module.exports = new Proxy({}, {
   get(_t, prop) {
     if (prop === '__load') return load;
     if (prop === '__save') return save;
     if (prop === '__reload') return reload;
-    if (prop === '__path') return resolveConfigPath;
     return get()[prop];
   }
-};
-
-module.exports = new Proxy({}, handler);
+});

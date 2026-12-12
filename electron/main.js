@@ -3,33 +3,12 @@ const path = require('path');
 const fs = require('fs');
 const log = require('electron-log');
 
-// Playwright em producao usa o Chromium embarcado em
-// resources/playwright-browsers/. Em dev, usa o cache padrao do sistema
-// (%LOCALAPPDATA%\ms-playwright). Tem que setar ANTES de require qualquer
-// modulo que use playwright.
-if (app.isPackaged) {
-  process.env.PLAYWRIGHT_BROWSERS_PATH = path.join(process.resourcesPath, 'playwright-browsers');
-}
-
 // userData fica em %APPDATA%/Javitech RPA - todos os arquivos de estado
-// (config.json, .sent-today.json, .history.json, .browser-profile/) ficam la.
-function bootstrapUserData() {
-  const dir = app.getPath('userData');
-  fs.mkdirSync(dir, { recursive: true });
-  process.env.JAVITECH_USERDATA = dir;
-  process.env.JAVITECH_CONFIG_PATH = path.join(dir, 'config.json');
-
-  // Se nao tem config.json no userData, copia o template do bundle.
-  if (!fs.existsSync(process.env.JAVITECH_CONFIG_PATH)) {
-    const template = path.join(__dirname, '..', 'config.json');
-    if (fs.existsSync(template)) {
-      fs.copyFileSync(template, process.env.JAVITECH_CONFIG_PATH);
-    }
-  }
-  return dir;
-}
-
-const USER_DATA_DIR = bootstrapUserData();
+// (config.json, historico, sessao do WhatsApp, senhas criptografadas) ficam la.
+const USER_DATA_DIR = app.getPath('userData');
+fs.mkdirSync(USER_DATA_DIR, { recursive: true });
+process.env.JAVITECH_USERDATA = USER_DATA_DIR;
+process.env.JAVITECH_CONFIG_PATH = path.join(USER_DATA_DIR, 'config.json');
 log.transports.file.resolvePathFn = () => path.join(USER_DATA_DIR, 'javitech-rpa.log');
 log.info('Javitech RPA iniciando. userData:', USER_DATA_DIR);
 
@@ -38,26 +17,16 @@ const history = require('../src/history');
 const sentToday = require('../src/sent-today');
 const { createPriorityRunner } = require('../src/runner');
 const { PresetChatRunner } = require('../src/chat-preset/runner');
-const browser = require('../src/browser');
 const baileys = require('../src/wa/baileys-client');
-const { getMode } = require('../src/wa/sender');
 const { normalizePhone, normalizeName } = require('../src/wa/targets');
 const { setupAutoUpdater } = require('./updater');
 const logistics = require('./logistics');
 const ichat = require('./ichat');
-const mlCredentials = require('./ml-credentials');
-mlCredentials.setDir(USER_DATA_DIR);
 
-// Sessao da conexao direta (Baileys) fica em userData/.wa-auth
-baileys.setAuthDir(path.join(USER_DATA_DIR, '.wa-auth'));
-baileys.on('status', s => {
-  log.info('[whatsapp-direto]', s.status, s.lastError || '');
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('wa:status', s);
-});
-// Contatos importados/atualizados: manda o estado de novo (traz contactsCount).
-baileys.on('contacts', () => {
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('wa:status', baileys.getState());
-});
+logistics.credentials().setDir(USER_DATA_DIR);
+ichat.credentials().setDir(USER_DATA_DIR);
+ichat.setLogger(log);
+ichat.setConfigGetter(() => config.__load().ichat);
 
 let mainWindow = null;
 let runner = null;
@@ -65,50 +34,41 @@ let presetRunner = null;
 let updaterCtl = null;
 let updateBypassed = false;
 
-function ensurePresetRunner() {
-  if (!presetRunner) {
-    presetRunner = new PresetChatRunner();
-    const broadcast = (channel, payload) => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send(channel, payload);
-      }
-    };
-    presetRunner.on('state', s => broadcast('runner:preset:state', s));
-    presetRunner.on('log', e => broadcast('runner:preset:log', e));
-    presetRunner.on('browsers-opened', e => broadcast('runner:preset:browsers-opened', e));
-    presetRunner.on('send-progress', e => broadcast('runner:preset:send-progress', e));
-    presetRunner.on('send-done', e => broadcast('runner:preset:send-done', e));
-  }
-  return presetRunner;
+function broadcast(channel, payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
 }
 
+// Repassa eventos de um runner pra UI: evento 'x' vira o canal prefixo + 'x'.
+function forward(emitter, prefix, events) {
+  events.forEach(ev => emitter.on(ev, payload => broadcast(prefix + ev, payload)));
+}
+
+// Sessao da conexao direta do WhatsApp fica em userData/.wa-auth
+baileys.setAuthDir(path.join(USER_DATA_DIR, '.wa-auth'));
+baileys.on('status', s => {
+  log.info('[whatsapp]', s.status, s.lastError || '');
+  broadcast('wa:status', s);
+});
+// Contatos importados/atualizados: manda o estado de novo (traz contactsCount).
+baileys.on('contacts', () => broadcast('wa:status', baileys.getState()));
+
 function createWindow() {
-  // Pega tamanho da tela disponivel (workArea exclui a barra de tarefas).
-  // Ajusta a janela pra caber em qualquer monitor: notebook 1366x768
-  // tipico ate ultrawide.
-  const display = screen.getPrimaryDisplay();
-  const { width: areaW, height: areaH } = display.workAreaSize;
-
-  // Tamanho ideal: 1100x760, mas nunca maior que a tela menos 60px de margem.
-  // Maior que antes: a tela de envio mostra o Mercado Livre e o painel lado a lado.
-  const winW = Math.min(1360, areaW - 40);
-  const winH = Math.min(840, areaH - 40);
-
+  // Cabe em qualquer monitor (workArea exclui a barra de tarefas).
+  const { width: areaW, height: areaH } = screen.getPrimaryDisplay().workAreaSize;
   mainWindow = new BrowserWindow({
-    width: winW,
-    height: winH,
+    width: Math.min(1360, areaW - 40),
+    height: Math.min(840, areaH - 40),
     minWidth: 900,
     minHeight: Math.min(600, areaH - 80),
     title: 'Javitech RPA',
     backgroundColor: '#0f172a',
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
-    useContentSize: true,  // tamanho refere ao conteudo, nao a borda da janela
+    useContentSize: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      // A UI so fala com o Node pelo preload (contextBridge + ipcRenderer),
-      // entao pode rodar isolada no sandbox do Chromium.
+      // A UI so fala com o Node pelo preload, entao roda isolada no sandbox.
       sandbox: true
     }
   });
@@ -123,37 +83,27 @@ function createWindow() {
     shell.openExternal(url);
     return { action: 'deny' };
   });
-
   mainWindow.on('closed', () => { mainWindow = null; });
 
-  // Aba "Logistics" (Mercado Livre dentro do app)
-  logistics.attach(mainWindow, config.__load().ml.monitoringUrl, nav => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('logistics:nav', nav);
-  });
-
-  // "Insucessos iChat" (iChat dentro do app, com o robo injetado)
-  ichat.credentials().setDir(USER_DATA_DIR);
-  ichat.setConfigGetter(() => config.__load().ichat);
-  ichat.attach(mainWindow, nav => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('ichat:nav', nav);
-  }, log);
+  // Sites dentro do app
+  logistics.setHomeUrl(config.__load().ml.monitoringUrl);
+  logistics.attach(mainWindow, nav => broadcast('logistics:nav', nav));
+  ichat.attach(mainWindow, nav => broadcast('ichat:nav', nav));
 }
 
-app.whenReady().then(async () => {
+app.whenReady().then(() => {
   createWindow();
-  // Espera o renderer carregar antes de comecar a checar updates -
-  // garante que o overlay/listener ja esta pronto pra receber eventos.
   mainWindow.webContents.once('did-finish-load', () => {
-    updaterCtl = setupAutoUpdater(mainWindow, log);
-    // Carrega o Mercado Livre em segundo plano (escondido): quando o usuario
-    // abrir a tela ja esta pronto, e o menu ja mostra se esta logado.
+    // Atualizacao baixada com o app em uso (pessoa ja liberou a tela de
+    // atualizacao): nao reinicia no meio do trabalho, instala ao fechar.
+    updaterCtl = setupAutoUpdater(mainWindow, log, { canRestartNow: () => !updateBypassed });
+    // Carrega o Mercado Livre escondido: o menu ja mostra se esta logado.
     try { logistics.ensure(); } catch (e) { log.error('[logistics] falha ao carregar:', e); }
   });
 
-  // Conexao direta ja configurada antes: reconecta em segundo plano pra
-  // estar pronta quando o usuario for enviar.
-  if (getMode() === 'baileys' && baileys.hasSession()) {
-    baileys.start().catch(e => log.error('[whatsapp-direto] falha ao conectar:', e));
+  // WhatsApp ja vinculado antes: reconecta em segundo plano.
+  if (baileys.hasSession()) {
+    baileys.start().catch(e => log.error('[whatsapp] falha ao conectar:', e));
   }
 
   app.on('activate', () => {
@@ -162,9 +112,6 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', async () => {
-  if (runner) { try { await runner.close(); } catch (_) {} runner = null; }
-  if (presetRunner) { try { await presetRunner.close(); } catch (_) {} presetRunner = null; }
-  try { await browser.closeAll(); } catch (_) {}
   // stop() mantem a sessao salva; so logout() desvincula o aparelho.
   try { await baileys.stop(); } catch (_) {}
   if (process.platform !== 'darwin') app.quit();
@@ -172,7 +119,7 @@ app.on('window-all-closed', async () => {
 
 // ===== IPC =====
 
-// Lista de RPAs disponíveis. Adicionar novas RPAs aqui.
+// Aplicacoes do menu. Adicionar novas aqui (ver COMO-CRIAR-NOVA-RPA.md).
 const RPAS = [
   {
     id: 'enviar-prioridades',
@@ -183,49 +130,38 @@ const RPAS = [
   {
     id: 'insucessos-ichat',
     title: 'Insucessos iChat',
-    description: 'Abre o iChat aqui dentro e trata os insucessos (!): Enviar ao Comprador, print da conversa e envio ao grupo configurado.',
+    description: 'Trata os insucessos (!) no iChat: envia ao comprador, tira o print da conversa e manda para o grupo.',
     enabled: true
   },
   {
     id: 'chat-preset',
     title: 'Mensagens Prontas',
-    description: 'Envia mensagens rápidas customizadas para múltiplos grupos ou contatos.',
+    description: 'Envia a mesma mensagem para vários contatos ou grupos do WhatsApp.',
     enabled: true
   }
 ];
 
 ipcMain.handle('list-rpas', () => RPAS);
-
-ipcMain.handle('app-info', () => ({
-  name: app.getName(),
-  version: app.getVersion(),
-  userData: USER_DATA_DIR
-}));
-
+ipcMain.handle('app-info', () => ({ name: app.getName(), version: app.getVersion(), userData: USER_DATA_DIR }));
 ipcMain.handle('open-userdata', () => shell.openPath(USER_DATA_DIR));
 
-// === Updater controle (boot gate) ===
+// === Atualizacao (tela de inicio) ===
 ipcMain.handle('updater-recheck', () => {
-  if (updaterCtl && typeof updaterCtl.recheck === 'function') updaterCtl.recheck();
+  if (updaterCtl) updaterCtl.recheck();
   return true;
 });
 ipcMain.handle('updater-bypass', () => { updateBypassed = true; return true; });
-ipcMain.handle('updater-bypassed', () => updateBypassed);
 
 // === Configuracoes ===
 ipcMain.handle('settings-get', () => config.__load());
-ipcMain.handle('settings-save', async (_e, partial) => {
+ipcMain.handle('settings-save', (_e, partial) => {
   const updated = config.__save(partial);
   config.__reload();
-  // Voltou pro modo navegador: nao precisa manter a conexao direta aberta.
-  if (getMode(updated) !== 'baileys' && baileys.status !== 'disconnected') {
-    await baileys.stop();
-  }
   return updated;
 });
 
-// === WhatsApp: conexao direta (Baileys) ===
-ipcMain.handle('wa:state', () => ({ mode: getMode(), ...baileys.getState() }));
+// === WhatsApp (conexao direta) ===
+ipcMain.handle('wa:state', () => baileys.getState());
 ipcMain.handle('wa:connect', () => baileys.start());
 ipcMain.handle('wa:disconnect', () => baileys.stop());
 ipcMain.handle('wa:logout', () => baileys.logout());
@@ -273,13 +209,12 @@ ipcMain.handle('wa:driver-add', async (_e, { name, phone, saveToWhatsapp }) => {
 
 // === Historico ===
 ipcMain.handle('history-load', (_e, rpaId) => {
-  const cfg = config.__load();
-  const all = history.load(cfg.historyRetentionDays, rpaId || null);
+  const all = history.load(config.__load().historyRetentionDays, rpaId || null);
   return { all, buckets: history.bucketize(all) };
 });
 ipcMain.handle('history-clear', (_e, rpaId) => { history.clear(rpaId || null); return true; });
 
-// === Estado do dia (sent-today) ===
+// === Estado do dia (rotas ja enviadas hoje) ===
 ipcMain.handle('sent-today-load', () => {
   const s = sentToday.load();
   return { date: s.date, ids: [...s.ids], entries: s.entries };
@@ -290,61 +225,46 @@ function ensureRunner() {
   if (!runner) {
     runner = createPriorityRunner();
     runner.setLogistics(logistics);
-    const broadcast = (channel, payload) => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send(channel, payload);
-      }
-    };
-    runner.on('state', s => broadcast('runner:state', s));
-    runner.on('log', e => broadcast('runner:log', e));
-    runner.on('browsers-opened', e => broadcast('runner:browsers-opened', e));
-    runner.on('routes-found', list => broadcast('runner:routes-found', list));
-    runner.on('extract-progress', e => broadcast('runner:extract-progress', e));
-    runner.on('extract-done', list => broadcast('runner:extract-done', list));
-    runner.on('preview-ready', list => broadcast('runner:preview-ready', list));
-    runner.on('send-progress', e => broadcast('runner:send-progress', e));
-    runner.on('send-done', e => broadcast('runner:send-done', e));
+    forward(runner, 'runner:', ['state', 'log', 'browsers-opened', 'routes-found',
+      'extract-progress', 'preview-ready', 'send-progress', 'send-done']);
   }
   return runner;
 }
 
-ipcMain.handle('rpa:open-browsers', async () => {
-  const r = ensureRunner();
-  const profileDir = path.join(USER_DATA_DIR, '.browser-profile');
-  await r.openBrowser(profileDir);
-  return true;
-});
+ipcMain.handle('rpa:open-browsers', async () => { await ensureRunner().openBrowser(); return true; });
+ipcMain.handle('rpa:find-routes', () => ensureRunner().findRoutes());
+ipcMain.handle('rpa:extract', (_e, options) => ensureRunner().extractDetails(options || {}));
+ipcMain.handle('rpa:preview', () => ensureRunner().buildPreview());
+ipcMain.handle('rpa:send', (_e, opts) => ensureRunner().runSend(opts || {}));
+ipcMain.handle('rpa:retry-failed', () => ensureRunner().retryFailed());
+ipcMain.handle('rpa:abort', () => { if (runner) runner.abort(); return true; });
 
-ipcMain.handle('rpa:find-routes', async () => {
-  const r = ensureRunner();
-  return await r.findRoutes();
-});
+// === RPA: Mensagens Prontas ===
+function ensurePresetRunner() {
+  if (!presetRunner) {
+    presetRunner = new PresetChatRunner();
+    forward(presetRunner, 'runner:preset:', ['log', 'send-progress', 'send-done']);
+  }
+  return presetRunner;
+}
 
-ipcMain.handle('rpa:extract', async (_e, options) => {
-  const r = ensureRunner();
-  return await r.extractDetails(options || {});
-});
+ipcMain.handle('rpa:preset:send', (_e, { targets, name, message }) => ensurePresetRunner().runSend(targets, name, message));
+ipcMain.handle('rpa:preset:retry-failed', () => ensurePresetRunner().retryFailed());
+ipcMain.handle('rpa:preset:abort', () => { if (presetRunner) presetRunner.abort(); return true; });
 
-ipcMain.handle('rpa:preview', () => {
-  const r = ensureRunner();
-  return r.buildPreview();
-});
-
-ipcMain.handle('rpa:send', async (_e, opts) => {
-  const r = ensureRunner();
-  return await r.runSend(opts || {});
-});
-
-ipcMain.handle('rpa:retry-failed', async () => {
-  const r = ensureRunner();
-  return await r.retryFailed();
-});
-
-// === Logistics (Mercado Livre embutido) ===
+// === Logistics (Mercado Livre dentro do app) ===
 ipcMain.handle('logistics:show', (_e, bounds) => { logistics.show(bounds); return true; });
 ipcMain.handle('logistics:hide', () => { logistics.hide(); return true; });
 ipcMain.handle('logistics:navigate', (_e, action) => { logistics.navigate(action); return true; });
 ipcMain.handle('logistics:state', () => logistics.state());
+// Usuario/senha do login do ML. A senha nunca volta pra tela.
+ipcMain.handle('logistics:cred-info', () => logistics.credentials().info());
+ipcMain.handle('logistics:cred-save', (_e, { user, pass } = {}) => {
+  const r = logistics.credentials().save(user, pass);
+  logistics.resetAutofill();
+  return r;
+});
+ipcMain.handle('logistics:cred-clear', () => logistics.credentials().clear());
 
 // === iChat (Insucessos) ===
 ipcMain.handle('ichat:show', (_e, bounds) => { ichat.show(bounds); return true; });
@@ -365,58 +285,6 @@ ipcMain.handle('ichat:save-config', (_e, partial) => {
   config.__reload();
   ichat.pushConfig();
   return config.__load().ichat;
-});
-// Usuario/senha do login do Logistics. A senha nunca volta pra tela.
-ipcMain.handle('logistics:cred-info', () => mlCredentials.info());
-ipcMain.handle('logistics:cred-save', (_e, { user, pass } = {}) => {
-  const r = mlCredentials.save(user, pass);
-  logistics.resetAutofill();
-  return r;
-});
-ipcMain.handle('logistics:cred-clear', () => mlCredentials.clear());
-
-ipcMain.handle('rpa:abort', () => {
-  if (runner) runner.abort();
-  return true;
-});
-
-ipcMain.handle('rpa:close', async () => {
-  if (runner) {
-    try { await runner.close(); } catch (_) {}
-    runner = null;
-  }
-  return true;
-});
-
-// === RPA: Chat de Preset ===
-ipcMain.handle('rpa:preset:open-browser', async () => {
-  const r = ensurePresetRunner();
-  const profileDir = path.join(USER_DATA_DIR, '.browser-profile');
-  await r.openBrowser(profileDir);
-  return true;
-});
-
-ipcMain.handle('rpa:preset:send', async (_e, { targets, name, message }) => {
-  const r = ensurePresetRunner();
-  return await r.runSend(targets, name, message);
-});
-
-ipcMain.handle('rpa:preset:retry-failed', async () => {
-  const r = ensurePresetRunner();
-  return await r.retryFailed();
-});
-
-ipcMain.handle('rpa:preset:abort', () => {
-  if (presetRunner) presetRunner.abort();
-  return true;
-});
-
-ipcMain.handle('rpa:preset:close', async () => {
-  if (presetRunner) {
-    try { await presetRunner.close(); } catch (_) {}
-    presetRunner = null;
-  }
-  return true;
 });
 
 ipcMain.handle('confirm-dialog', async (_e, opts) => {

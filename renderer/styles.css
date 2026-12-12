@@ -129,16 +129,6 @@ nav, .apps-nav { display: flex; flex-direction: column; gap: 4px; }
   border-bottom-color: var(--primary);
 }
 
-.updater {
-  background: rgba(59,130,246,0.15);
-  border: 1px solid rgba(59,130,246,0.4);
-  border-radius: 6px;
-  padding: 8px;
-  margin-bottom: 8px;
-  font-size: 12px;
-}
-.updater.hidden { display: none; }
-
 /* ===== View ===== */
 main {
   flex: 1;
@@ -255,7 +245,6 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .modo-btn:hover { border-color: var(--primary); background: #2a384e; }
 .modo-btn strong { font-size: 16px; }
 .modo-btn span { font-size: 13px; color: var(--text-muted); font-weight: normal; }
-.modo-btn.danger:hover { border-color: var(--error); background: rgba(239,68,68,0.08); }
 
 /* ===== Progress ===== */
 .progress-row {
@@ -299,31 +288,6 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .log .warn  { color: var(--warn); }
 .log .error { color: var(--error); }
 
-/* ===== Preview list ===== */
-.preview-list { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
-.preview-card {
-  background: var(--bg-elev);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 12px 14px;
-}
-.preview-card h4 { margin: 0 0 4px; font-size: 14px; }
-.preview-card .meta {
-  font-size: 11px;
-  color: var(--text-muted);
-  margin-bottom: 8px;
-}
-.preview-card pre {
-  margin: 0;
-  padding: 10px;
-  background: #0a101e;
-  border-radius: 6px;
-  font-size: 12px;
-  color: var(--text);
-  white-space: pre-wrap;
-  font-family: "Consolas", "Menlo", monospace;
-}
-
 /* ===== Forms ===== */
 .form fieldset {
   border: 1px solid var(--border);
@@ -334,15 +298,41 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .form legend { padding: 0 6px; color: var(--text-muted); font-size: 12px; text-transform: uppercase; letter-spacing: 1px; }
 .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
 .field span { font-weight: 600; }
-.field input {
+.field input, .field select, .field textarea {
   background: var(--bg-elev);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 8px 10px;
   color: var(--text);
   font-size: 14px;
+  font-family: inherit;
 }
-.field input:focus { outline: 2px solid var(--primary); outline-offset: 1px; }
+.field select, .field textarea { width: 100%; }
+.field textarea { resize: vertical; min-height: 60px; }
+.field input:focus, .field select:focus, .field textarea:focus { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+/* Mensagens Prontas */
+.msg-preview {
+  margin-top: 4px; padding: 12px;
+  background: #0a101e; border: 1px solid var(--border); border-radius: 6px;
+}
+.msg-preview strong {
+  display: block; margin-bottom: 6px;
+  font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted);
+}
+.msg-preview pre {
+  margin: 0; min-height: 1.4em; white-space: pre-wrap;
+  font-family: 'Consolas', 'Menlo', monospace; font-size: 12px; color: var(--text);
+}
+.preset-list { display: flex; flex-direction: column; gap: 8px; }
+.preset-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 12px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-elev);
+}
+.preset-row strong { font-size: 14px; }
+.preset-row .muted { margin-top: 2px; }
+.row-actions { display: flex; gap: 6px; flex: 0 0 auto; }
+#preset-wa-banner { margin-bottom: 14px; }
 .field small { color: var(--text-muted); font-size: 11px; }
 .toggle {
   display: grid;
@@ -371,7 +361,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 }
 .history-row {
   display: grid;
-  grid-template-columns: 80px 1fr 220px 80px;
+  grid-template-columns: 80px 1fr 1.4fr 90px;
   gap: 10px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--border);
@@ -385,9 +375,6 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .history-row .status { text-align: right; font-weight: 700; }
 .history-row .status.success { color: var(--success); }
 .history-row .status.failed  { color: var(--error); }
-
-.check-list { padding-left: 18px; margin: 8px 0; }
-.check-list li { margin: 4px 0; }
 
 .big-summary {
   background: var(--bg-elev);
@@ -440,7 +427,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .boot-gate .actions { justify-content: center; margin-top: 18px; }
 .boot-gate .hint { margin-top: 14px; font-size: 12px; }
 
-/* ===== WhatsApp: modo de envio + conexão direta ===== */
+/* ===== WhatsApp ===== */
 .dot {
   display: inline-block; width: 8px; height: 8px; border-radius: 50%;
   flex: 0 0 8px; background: transparent;
@@ -448,31 +435,13 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .dot.on { background: var(--success); }
 .dot.pending { background: var(--warn); }
 .dot.off { background: var(--error); }
-.mode-options { display: flex; flex-direction: column; gap: 8px; }
-.mode-option {
-  display: flex; gap: 10px; align-items: flex-start; cursor: pointer;
-  padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
-  background: var(--bg-elev);
-}
-.mode-option:has(input:checked) { border-color: var(--primary); }
-.mode-option input { margin-top: 3px; }
-.mode-option strong { display: block; margin-bottom: 2px; }
-.mode-option small { display: block; }
 .wa-conn { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
 .wa-conn > div:first-child { flex: 1; min-width: 260px; }
 .qr-box { background: #fff; padding: 10px; border-radius: 8px; line-height: 0; }
 .qr-box img { width: 240px; height: 240px; }
 .error-text { color: var(--error); }
-.textarea {
-  width: 100%; resize: vertical; background: var(--bg-elev); color: var(--text);
-  border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px;
-  font-family: inherit; font-size: 14px;
-}
-.textarea.mono { font-family: 'Consolas', 'Menlo', monospace; font-size: 13px; }
 .group-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .group-list button { padding: 4px 10px; font-size: 13px; }
-.preview-card.warn { border-color: var(--warn); }
-.preview-card .meta .warn-text { color: var(--warn); }
 .success-text { color: var(--success); }
 
 /* ===== Motoristas / contatos ===== */
@@ -553,9 +522,8 @@ main.full { padding: 0; overflow: hidden; }
   background: var(--bg-card); border: 1px solid var(--border);
   border-radius: var(--radius); padding: 18px;
 }
-.run.wide .run-ml, .run.no-ml .run-ml { display: none; }
-.run.wide .run-panel, .run.no-ml .run-panel { flex: 1; width: auto; }
-.run.no-ml:not(.wide) .run-panel-inner { max-width: 560px; margin: 0 auto; }
+.run.wide .run-ml { display: none; }
+.run.wide .run-panel { flex: 1; width: auto; }
 
 /* Passos */
 .stepper { display: flex; gap: 4px; list-style: none; margin: 0; padding: 0; flex-wrap: wrap; }
@@ -651,6 +619,7 @@ button.link:hover { text-decoration: underline; }
 
 /* Login do Logistics (Configurações) */
 .ml-cred { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border, rgba(255,255,255,0.08)); }
+legend + .ml-cred { margin-top: 0; padding-top: 0; border-top: none; }
 .ml-cred-title { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; }
 .ml-cred > small { display: block; color: var(--text-muted); font-size: 11px; margin-bottom: 10px; }
 .ml-cred-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }

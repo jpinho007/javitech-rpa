@@ -1,4 +1,4 @@
-// Testa o buildPreview da "Enviar Prioridades" nos tres jeitos de escolher
+// Testa o buildPreview da "Enviar Prioridades" nos jeitos de escolher
 // o destino. Usa um config.json temporario (nao mexe no do projeto).
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -40,19 +40,13 @@ test('countStops', () => {
 });
 
 test('contato fixo: todas pro mesmo destino, pula rotas vazias e com erro', () => {
-  const list = preview({ mode: 'baileys', sendDirectToDriver: false, contactName: '61999998888' });
+  const list = preview({ sendDirectToDriver: false, contactName: '61999998888' });
   assert.deepEqual(list.map(x => x.id), ['1', '2']);
   assert.ok(list.every(x => x.contact === '61999998888' && !x.missingPhone));
 });
 
-test('direto pelo navegador: busca pelo nome completo titulizado', () => {
-  const list = preview({ mode: 'web', sendDirectToDriver: true });
-  assert.deepEqual(list.map(x => x.contact), ['José da Silva', 'Maria Souza']);
-});
-
-test('direto pela conexao direta: cadastro primeiro, depois contatos do WhatsApp', () => {
+test('direto pro motorista: cadastro primeiro, depois contatos do WhatsApp', () => {
   const list = preview({
-    mode: 'baileys',
     sendDirectToDriver: true,
     driverPhones: [{ name: 'Jose da Silva', phone: '5561999998888' }]
   });
@@ -71,18 +65,18 @@ test('direto pela conexao direta: cadastro primeiro, depois contatos do WhatsApp
   ]);
 
   // Na proxima vez ja vem do cadastro
-  const again = preview({ mode: 'baileys', sendDirectToDriver: true });
+  const again = preview({ sendDirectToDriver: true });
   assert.equal(again[1].contactSource, 'cadastro');
 });
 
 test('conexao direta: sem cadastro e sem contato fica marcado com motivo', () => {
-  const list = preview({ mode: 'baileys', sendDirectToDriver: true, driverPhones: [] });
+  const list = preview({ sendDirectToDriver: true, driverPhones: [] });
   assert.equal(list[0].missingPhone, true);
   assert.match(list[0].missingReason, /sem telefone/);
 });
 
 test('retryFailed reenvia so as falhas e busca o telefone de novo', async () => {
-  config.__save({ whatsapp: { mode: 'baileys', sendDirectToDriver: true, driverPhones: [] } });
+  config.__save({ whatsapp: { sendDirectToDriver: true, driverPhones: [] } });
   config.__reload();
   const r = new PriorityRunner();
   r.getContacts = () => [{ name: 'Pedro Alves', phone: '5561955554444' }];
@@ -101,12 +95,12 @@ test('retryFailed reenvia so as falhas e busca o telefone de novo', async () => 
 });
 
 test('preview traz o numero de paradas de cada rota', () => {
-  const list = preview({ mode: 'baileys', sendDirectToDriver: false, contactName: 'X' });
+  const list = preview({ sendDirectToDriver: false, contactName: 'X' });
   assert.deepEqual(list.map(x => x.stops), [1, 1]);
 });
 
 test('runSend com ids envia so as rotas marcadas', async () => {
-  config.__save({ delayBetweenMessagesMs: 0, whatsapp: { mode: 'baileys' } });
+  config.__save({ delayBetweenMessagesMs: 0 });
   config.__reload();
   const r = new PriorityRunner();
   // Sem telefone: falha na hora, sem tentar conectar no WhatsApp.
